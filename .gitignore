@@ -1,4 +1,4 @@
-# OS & Editor
+# OS and editor
 .DS_Store
 Thumbs.db
 *.swp
@@ -6,14 +6,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-
-# Runtime & Local State
+# Runtime and local state
 state/
 queue/
 *.sqlite

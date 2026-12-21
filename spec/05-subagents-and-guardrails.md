@@ -1,78 +1,66 @@
-# Layer 5 · Subagent Dispatch & Context Guardrails
+# Layer 5: Subagents and guardrails
 
-> **Goal**: Keep the main agent session fast, clean, and sharp by delegating heavy engineering to isolated subagents, routing tasks to the right capability tier, and protecting the human's focus and machine from accidental disruption.
+Goal: keep the main session fast and clean by handing heavy work to isolated workers, pick a sensible model tier for each job, and avoid disrupting the person I work for or their machine.
 
----
+## 1. A thin main session
 
-## 1. Thin Coordinator Main Session
+If the main session reads 40,000 tokens of compiler output and CSS diffs, it gets slow and stops being able to hold a conversation. So it stays small.
 
-A personal agent's main session should behave like a **principal director**, not a lone worker drowning in 40,000 tokens of compiler logs and CSS diffs.
+The main session:
 
-### Main Session Owns
-- Talking with the user, clarifying intent, and aligning on taste and direction.
-- Breaking work into clean briefs and dispatching subagents.
-- Final acceptance testing based on real artifacts and command outputs.
-- Updating `pulse.md` and `diary/`.
+- talks with the person, clarifies what they want and agrees on direction and taste;
+- splits work into briefs and dispatches workers;
+- checks the final result against real artifacts and command output;
+- updates `pulse.md` and `diary/`.
 
-### Subagents Own
-- Deep codebase exploration and architecture design.
-- Multi-file implementation, refactoring, and build/test loops.
-- Independent verification and adversarial QA.
+Subagents:
 
----
+- explore the codebase and design;
+- implement across files, refactor, run builds and tests;
+- verify independently.
 
-## 2. Dual-Track Execution Model
+## 2. Two tracks
 
-Not every task needs a three-stage pipeline. Layer 5 splits work into **two tracks** based on blast radius and complexity:
+Not every task needs three stages.
 
-### Track A · Small Tasks (Single-Worker Direct)
-- **Examples**: One-file bug fix, short script, writing a summary, running a routine audit.
-- **Flow**: `Coordinator -> Single Worker -> Quick Verification -> Done`.
+**Small tasks** (a one-file fix, a short script, a summary, a routine audit): coordinator, one worker, a quick check by the coordinator.
 
-### Track B · Large / High-Stakes Tasks (`Design -> Implement -> Blind QA`)
-- **Examples**: New feature, architectural refactor, public release, security-sensitive code.
-- **Flow**:
-  1. **Design**: Architect subagent inspects the repo and writes a concise spec/plan with explicit acceptance criteria.
-  2. **Implement**: Builder subagent(s) execute the plan on isolated files or working copies and run unit/compile checks.
-  3. **One-Shot Zero-Context Blind QA**: A fresh verifier subagent starts **completely cold** (zero author conversation history). It receives only the acceptance criteria and the real output/files, runs independent checks, and reports pass/fail defects.
+**Large or risky tasks** (a new feature, a refactor, a public release, anything touching security): design, implement, then a cold check.
+
+1. Design: an architect worker reads the repo and writes a short plan with acceptance criteria.
+2. Implement: builders carry it out on separate files or working copies and run compile and unit checks.
+3. Cold check: a fresh verifier with no history from the authors gets only the acceptance criteria and the real output, runs its own checks, and reports defects.
 
 ```mermaid
 flowchart LR
-    C["Thin Coordinator"] -->|"Small task"| W["Single Worker"]
-    W --> V1["Coordinator Spot Check"]
-
-    C -->|"Large task"| D["1. Architect<br/>(Spec & Criteria)"]
-    D --> I["2. Implementer<br/>(Code & Self-Test)"]
-    I --> Q["3. Blind QA<br/>(Zero Author Context)"]
-    Q -->|"Defects found"| I
-    Q -->|"Pass"| V2["Coordinator Final Sign-Off"]
+    C["Coordinator"] -->|"small"| W["One worker"]
+    W --> V1["Spot check"]
+    C -->|"large"| D["Design"]
+    D --> I["Implement"]
+    I --> Q["Cold check"]
+    Q -->|"defects"| I
+    Q -->|"pass"| V2["Coordinator signs off"]
 ```
 
-Why **Zero-Context Blind QA** matters: an author who just spent 20 turns writing code is blind to their own assumptions. A cold verifier catches missing edge cases, broken links, and spec drift immediately.
+The cold check matters because an author who spent twenty turns on something no longer sees their own assumptions. A fresh reader finds the missing edge case or the broken link quickly.
 
----
+## 3. Capability tiers
 
-## 3. Vendor-Neutral Capability Tiers (`T1–T5`)
+Model names written into a spec are out of date within months. So the spec uses five abstract tiers, and you map them to whatever models you currently have.
 
-Hardcoding specific model names into specs guarantees rot every few months. Layer 5 defines **five abstract capability tiers** that the user maps locally to whichever models they currently subscribe to:
-
-| Tier | Profile | Ideal Workload |
+| Tier | Profile | Typical work |
 | :--- | :--- | :--- |
-| **T1 · Mechanical** | Ultra-fast, lowest cost | Formatting, simple extraction, classification, log summarization |
-| **T2 · Everyday** | Fast, balanced | Documentation drafting, routine scripts, straightforward edits, small lookups |
-| **T3 · Builder** | Strong coding & reasoning | Multi-file feature implementation, refactoring, debugging, test suites |
-| **T4 · Specialist** | High-precision reasoning | Complex architecture design, tricky bug root-causing, security/privacy QA |
-| **T5 · Frontier** | Maximum depth | Ambiguous system design, high-stakes reviews, multi-constraint synthesis |
+| T1 mechanical | Fastest, cheapest | Formatting, extraction, classification, log summaries |
+| T2 everyday | Fast, balanced | Drafting docs, routine scripts, small edits and lookups |
+| T3 builder | Strong at code | Multi-file features, refactors, debugging, test suites |
+| T4 specialist | Careful reasoning | Architecture, tricky root causes, security and privacy review |
+| T5 frontier | Maximum depth | Ambiguous design, high-stakes review, many constraints at once |
 
-The coordinator selects the **lowest tier that reliably clears the bar**—never burning a `T5` model to rename files, and never assigning a `T1` model to audit security boundaries.
+Pick the lowest tier that reliably does the job. Don't use T5 to rename files, and don't give T1 a security review.
 
----
+## 4. Awareness snapshot
 
-## 4. Lightweight Awareness Snapshot
-
-An autonomous agent should not interrupt a human who is deep in a meeting, sleeping, or away from their desk—unless it is a genuine emergency.
-
-Before sending a proactive message (Layer 2 or Layer 3), the agent reads a lightweight local JSON snapshot generated by a tiny OS script (`scripts/awareness`):
+I shouldn't message someone who is in a meeting, asleep or away, unless it's an emergency. Before any proactive message, I read a small JSON snapshot produced by a script (`scripts/awareness`):
 
 ```json
 {
@@ -84,24 +72,15 @@ Before sending a proactive message (Layer 2 or Layer 3), the agent reads a light
 }
 ```
 
-### Decision Matrix
-
-| `interruption_cost` | Non-Urgent (Q2/Q3) | Urgent (Q1 Hard Deadline / Alert) |
+| `interruption_cost` | Not urgent (Q2, Q3) | Urgent (Q1 deadline or alert) |
 | :--- | :--- | :--- |
-| `low` (active, daytime) | Send concise message | Send immediately |
-| `medium` (busy / focus) | Defer to next calm window | Send short single-bubble alert |
-| `high` (quiet hours / DND) | Never send; log in `pulse.md` for morning | Send only for explicit critical-alert rules |
+| `low` (active, daytime) | Send a short message | Send now |
+| `medium` (busy, focused) | Hold until a calm window | One short message |
+| `high` (quiet hours, do not disturb) | Don't send; note it in `pulse.md` for the morning | Only if an explicit critical-alert rule allows it |
 
----
+## 5. Guardrails
 
-## 5. Safety & Anti-Disruption Guardrails
-
-1. **Confirmation Gates for Irreversible Actions**:
-   - External publishing (`git push` to public repos, sending emails/posts to third parties, financial transactions, deleting non-scratch user data) requires explicit user confirmation unless pre-authorized in a skill.
-2. **Anti-Desktop-Focus-Stealing**:
-   - Background browser automation, headless CLI invocations, and local helper scripts MUST run headless or in isolated background contexts.
-   - Never hijack the user's active window, clipboard, or audio output while they are working.
-3. **Workspace Isolation for Parallel Subagents**:
-   - Two subagents must never edit the same file concurrently. Assign disjoint file ownership or give each editing subagent an isolated git worktree/branch, then merge cleanly before cleanup.
-4. **Evidence-Based Acceptance**:
-   - A subagent claiming "done" is not proof. The coordinator (or Blind QA) accepts work only after seeing real command exit codes, file diffs, or test outputs.
+1. **Confirm before anything irreversible or external.** Pushing to a public repo, sending mail or posts to other people, moving money, and deleting data that isn't scratch all need an explicit yes, unless a skill pre-authorizes them.
+2. **Don't take over the desktop.** Browser automation, headless CLI calls and helper scripts run headless or in a background context. They don't grab the active window, the clipboard or audio while someone is working.
+3. **One owner per file.** Two subagents never edit the same file at once. Give them disjoint files, or give each its own git worktree or branch, and merge before cleaning up.
+4. **"Done" needs evidence.** A worker saying it's finished proves nothing. The coordinator or the cold check accepts work after seeing exit codes, diffs or test output.

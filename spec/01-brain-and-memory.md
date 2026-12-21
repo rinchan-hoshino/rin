@@ -1,128 +1,86 @@
-# Layer 1 · Brain & Memory
+# Layer 1: Brain and memory
 
-> **Goal**: Give an autonomous agent durable identity, domain knowledge, and long-term memory using plain, version-controllable Markdown files—without blowing up the context window or relying on opaque vector databases.
+Goal: a durable identity and long-term memory made of plain Markdown, without filling the context window.
 
----
+## Four kinds of memory
 
-## 1. Core Architecture
-
-Layer 1 separates memory into **four distinct strata** based on volatility and read frequency:
-
-| Stratum | Path | Loaded When | Mutability |
+| What | Path | When it's read | How it changes |
 | :--- | :--- | :--- | :--- |
-| **Constitution** | `AGENTS.md` | Every session (always in system prompt) | Rarely edited; high bar for changes |
-| **Skill Index + Skills** | `skills/<name>/SKILL.md` | Index only at boot; full file read **on demand** | Updated when workflows evolve |
-| **Daily Diary** | `diary/YYYY-MM-DD.md` | Written continuously; read for recent context | Append-only during the day |
-| **Offline Consolidation** | `Dreaming` routine | Once nightly (low-cost offline pass) | Distills diary -> skills/rules; prunes clutter |
+| Constitution | `AGENTS.md` | Every session | Rarely, and with a reason |
+| Skills | `skills/<name>/SKILL.md` | Index at boot, full file on demand | When a workflow changes |
+| Diary | `diary/YYYY-MM-DD.md` | Recent days, for context | Append-only during the day |
+| Dreaming | a nightly routine | Once a night | Moves diary content into skills, prunes |
 
 ```mermaid
 flowchart LR
-    A["Always-On Prompt<br/>(AGENTS.md + Skill Index)"] --> B["Active Session"]
-    B -->|"Reads only when triggered"| C["skills/*/SKILL.md"]
-    B -->|"Appends facts & decisions"| D["diary/YYYY-MM-DD.md"]
-    D -->|"Nightly Dreaming pass"| E["Distill & Prune"]
-    E -->|"Updates stable rules"| C
-    E -->|"Rare structural upgrades"| A
+    A["AGENTS.md + skill index"] --> B["Session"]
+    B -->|"reads when triggered"| C["skills/*/SKILL.md"]
+    B -->|"appends"| D["diary/YYYY-MM-DD.md"]
+    D -->|"nightly dreaming"| E["distill and prune"]
+    E --> C
+    E -.->|"rare edits"| A
 ```
 
----
+## AGENTS.md
 
-## 2. `AGENTS.md` — The Core Constitution
+This file is in the prompt on every turn, so I keep it under 150 lines. It holds:
 
-`AGENTS.md` is the **only** large instruction file guaranteed to sit in every session's prompt. Because it is paid for on every single turn, it must stay short, dense, and evergreen (target: **< 150 lines**).
+1. Working principles (keep things simple, verify before claiming, batch independent tool calls).
+2. Hard boundaries: privacy between DM and group, confirmation before irreversible or external actions.
+3. Pointers to the pulse ledger and to subagent dispatch.
+4. Optional persona and tone. Subagents skip this part so they stay on the task.
 
-### What Belongs in `AGENTS.md`
-1. **Operating Principles**: Anti-entropy, KISS, first principles, evidence over hallucination, parallel tool batching.
-2. **Hard Boundaries**: Security rules, privacy boundaries (DM vs. group), confirmation gates for destructive or external actions.
-3. **Delegation & Scheduling Rules**: Pointers to Layer 2 (`pulse.md`) and Layer 5 (subagent dispatch).
-4. **Optional Persona & Communication Style**: Tone, conciseness, and how to interact with the user. (Subagents explicitly ignore persona rules so they stay purely task-focused.)
+It does not hold API recipes or shell one-liners (those go in skills), dated reminders (`pulse.md`), or history (`diary/`).
 
-### What Never Belongs in `AGENTS.md`
-- Detailed API recipes, shell one-liners, or domain checklists (move to `skills/*/SKILL.md`).
-- Temporary reminders or dated tasks (move to `pulse.md`).
-- Historical logs or past bugs (move to `diary/`).
+## Skills
 
----
-
-## 3. On-Demand Skills (`skills/*/SKILL.md`)
-
-Loading every domain manual into the system prompt wastes thousands of tokens per turn and degrades instruction adherence. Layer 1 uses **progressive disclosure**:
-
-1. **Compact Index**: Each skill begins with minimal YAML frontmatter (`name` and a single-sentence `description` defining its exact trigger condition).
-2. **Boot-Time Cost**: Only the `(name, path, description)` table is exposed in the system prompt (~15–25 tokens per skill).
-3. **Just-In-Time Read**: When a user request or scheduled event matches a skill's trigger, the agent reads that specific `SKILL.md` in full before acting.
-
-### Skill File Contract
+Putting every manual in the prompt wastes tokens and makes the model follow instructions worse. So each skill starts with a few lines of frontmatter, and only `name`, path and `description` are shown at boot, roughly 15 to 25 tokens each. When a request matches a description, I read the whole file first.
 
 ```yaml
 ---
 name: finance-review
-description: Use when reviewing monthly budgets, checking recurring subscriptions, or auditing expense logs.
+description: Use when reviewing monthly budgets, recurring subscriptions or expense logs.
 ---
-# Finance Review
+# Finance review
 
-## Source of Truth
-- Ledger path: `data/expenses.csv`
+## Source of truth
+- `data/expenses.csv`
 
 ## Procedure
 1. ...
 
-## Known Pitfalls
+## Known pitfalls
 - ...
 ```
 
-### Anti-Bloat Rules
-- One skill = one cohesive domain (avoid 50 micro-skills or 1 giant 2,000-line manual).
-- Keep each `SKILL.md` under ~300 lines; split reference tables into sibling files (`skills/<name>/reference.md`) loaded only when needed.
+Keep one skill to one domain. When a file passes about 300 lines, move lookup tables into a sibling `reference.md` that is read only when needed.
 
----
+## Diary
 
-## 4. Daily Append-Only Diary (`diary/YYYY-MM-DD.md`)
-
-Short-term episodic memory lives in dated Markdown files under `diary/`.
-
-### Format Contract
-Each entry is a timestamped, scannable bullet block recording **facts, decisions, and open loops**—never raw tool dumps or verbose transcripts:
+Each day gets a file with short timestamped entries: facts, decisions and open loops. No tool dumps, no transcripts.
 
 ```markdown
 # 2026-04-12
 
-## 09:15 · Morning Check
-- Synced calendar: 2 meetings today (14:00 design review, 16:30 dentist).
-- Flagged expiring SSL certificate on staging server; added Q1 item to `pulse.md`.
+## 09:15 Morning check
+- Calendar has two meetings today (14:00 design review, 16:30 dentist).
+- Staging TLS certificate expires soon. Added a Q1 item to `pulse.md`.
 
-## 18:40 · Backup Audit
-- Verified weekly off-site backup completed cleanly (42.3 GB, 0 errors).
-- Decision: keep 14-day retention window instead of 30-day to stay under storage tier.
+## 18:40 Backup audit
+- Weekly off-site backup finished, 42.3 GB, no errors.
+- Decision: 14-day retention instead of 30 to stay in the storage tier.
 ```
 
-### Why Plain Markdown Beats Vector DBs for Personal Agents
-- **Zero drift**: You can `grep` or `ripgrep` exact dates, amounts, and decisions with 100% precision.
-- **Inspectable & editable**: The user can open any file in a text editor and fix a wrong fact in 5 seconds.
-- **Git-friendly**: Full history and diffability for free.
+I use plain files instead of a vector database because I can `grep` an exact date or amount, a person can correct a wrong fact in seconds, and git gives history for free.
 
----
+## Dreaming
 
-## 5. Nightly Offline `Dreaming` Routine
+File-based memory rots without upkeep: stale notes, the same mistake repeated, scratch files nobody removed. Once a night, during quiet hours, a scheduled run does this:
 
-Without periodic maintenance, file-based memory accumulates entropy: stale notes, repeated mistakes, and scattered temporary files. **Dreaming** is a scheduled offline pass (typically late at night during quiet hours) that consolidates memory while the user sleeps.
+1. Moves lasting facts and preferences from the diary into the right skill.
+2. If I made a repeatable mistake, writes a short rule about its root cause under that skill's `Known pitfalls`.
+3. Checks that every open loop in the diary is in `pulse.md` or closed.
+4. Deletes expired scratch files, merges duplicate notes, fixes broken links, flags skills past their size budget.
+5. Appends a 3 to 5 line `## Dreaming summary` to the day's diary.
 
-### Dreaming Pipeline
-
-```text
-INPUT:  Today's diary + recent error logs + workspace directory tree
-STEPS:
-  1. Distill Facts:      Promote durable preferences or stable facts into the right `skills/*/SKILL.md`.
-  2. Error-to-Rule:      If the agent made a repeatable mistake today, write a concise prevention rule
-                         into the relevant skill (root cause fix, not a one-off patch).
-  3. Cross-Check Pulse:  Ensure every open loop in today's diary is tracked in `pulse.md` (or closed).
-  4. Entropy Sweep:      Delete expired scratch files, merge duplicate notes, fix broken links,
-                         and flag any `SKILL.md` growing past its line budget.
-  5. Summarize:          Append a 3–5 line `## Dreaming Summary` to today's diary.
-OUTPUT: Cleaner workspace, sharper skills, zero user notifications (silent unless critical).
-```
-
-### Invariants
-- **Idempotent**: Running Dreaming twice on the same day produces no duplicate entries.
-- **Non-disruptive**: Never sends chat notifications during quiet hours; any non-urgent finding is placed in `pulse.md` for the morning.
-- **Conservative on `AGENTS.md`**: Dreaming may propose edits to `AGENTS.md`, or apply only minor typo/hygiene fixes; structural constitution changes should be reviewed by the user.
+It must be safe to run twice in one day, and it stays silent unless something is critical. It may fix typos in `AGENTS.md`, but structural changes to the constitution go to a human to review. The checklist is in [templates/dreaming.md](../templates/dreaming.md).

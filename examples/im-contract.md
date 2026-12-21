@@ -1,12 +1,12 @@
-# Thin IM Bridge Contract (`examples/im-contract.md`)
+# Chat bridge contract
 
-Platform-agnostic interface between any chat platform (Telegram, Discord, Slack, Lark, etc.) and the agent brain (Layer 3).
+The interface between any chat platform (Telegram, Discord, Slack, Lark and so on) and the agent, as used in Layer 3.
 
 ---
 
-## 1. Unified Inbound Event Envelope (JSON Schema)
+## 1. Inbound event envelope (JSON Schema)
 
-Every inbound message or reaction that passes the bridge's zero-token filter is normalized into this JSON envelope before entering the agent queue:
+Every inbound message or reaction that passes the bridge's local filter is normalized into this JSON envelope before entering the agent queue:
 
 ```json
 {
@@ -94,7 +94,7 @@ Every inbound message or reaction that passes the bridge's zero-token filter is 
 
 ---
 
-## 2. Outbound & Inspection Primitives (`peek / say / recall`)
+## 2. Outbound and inspection verbs (`peek / say / recall`)
 
 The agent interacts with chat exclusively through three minimal commands (exposed as CLI scripts or MCP tools):
 
@@ -157,7 +157,7 @@ Output (JSON):
 
 ---
 
-## 3. Channel Traffic-Light State Machine
+## 3. Channel states
 
 The bridge tracks a 3-state badge per channel so the agent never wastes tokens on pure acknowledgments or already-handled threads.
 
@@ -165,8 +165,8 @@ The bridge tracks a 3-state badge per channel so the agent never wastes tokens o
 | :--- | :--- | :--- | :--- |
 | `clear` | New actionable message from user | `red` (`🔴`) | **Yes** |
 | `clear` | Pure ack reaction (`✅`, `👍`) or bot's own echo | `clear` | **No (0 tokens)** |
-| `red` (`🔴`) | Agent replies and finishes request | `clear` | — |
-| `red` (`🔴`) | Agent replies "working on it" / delegates to subagent | `yellow` (`🟡`) | — |
+| `red` (`🔴`) | Agent replies and finishes request | `clear` | no |
+| `red` (`🔴`) | Agent replies "working on it" / delegates to subagent | `yellow` (`🟡`) | no |
 | `red` (`🔴`) | User marks clear / sends configured resolve marker | `clear` | **No (0 tokens)** |
 | `yellow` (`🟡`) | Subagent completes or timer fires | `red` (`🔴`) | **Yes** |
 | `yellow` (`🟡`) | User sends a new follow-up message | `red` (`🔴`) | **Yes** |

@@ -1,29 +1,29 @@
 ---
 name: example-skill
-description: Use when <exact trigger condition — e.g. auditing weekly backups, preparing a release, or reviewing expenses>.
+description: Use when <the exact trigger, for example auditing weekly backups, preparing a release or reviewing expenses>.
 ---
 
-# Example Skill
+# Example skill
 
-> Keep each `SKILL.md` focused on one domain and under ~300 lines.
-> Move large lookup tables into sibling reference files read only when needed.
+> One skill, one domain, under about 300 lines.
+> Put big lookup tables in a sibling file that is read only when needed.
 
-## Source of Truth
+## Source of truth
 
-- Primary data/config path: `<path/to/file>`
-- Related script (if any): `scripts/<helper>`
+- Main data or config: `<path/to/file>`
+- Helper script, if any: `scripts/<helper>`
 
 ## Procedure
 
-1. **Inspect**: Read current state from the source of truth before making changes.
-2. **Execute**: Perform the core steps cleanly and verify outputs.
-3. **Record**: Update `pulse.md` (advance recurrence or close task) and log key facts in `diary/YYYY-MM-DD.md`.
+1. Inspect: read the current state from the source of truth before changing anything.
+2. Do it, and check the output.
+3. Record: update `pulse.md` (advance the recurrence or close the item) and log key facts in `diary/YYYY-MM-DD.md`.
 
-## Constraints & Guardrails
+## Constraints
 
 - What must never be skipped or assumed.
-- Any confirmation gate required before external side effects.
+- Any confirmation needed before an external side effect.
 
-## Known Pitfalls
+## Known pitfalls
 
-- Concise lessons distilled from past `Dreaming` passes (root-cause rules, not one-off patches).
+- Short rules about root causes, added by dreaming passes.
