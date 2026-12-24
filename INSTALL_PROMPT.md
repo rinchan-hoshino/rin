@@ -6,7 +6,7 @@ This file is written for the coding CLI that will do the install (Claude Code, C
 
 1. Operating system: macOS, Linux, or Windows (native or WSL)?
 2. Which coding CLI will be the main brain, and can it run headless (`claude -p`, `codex exec`, `gemini -p` or similar)?
-3. Where should the agent's home directory live? Suggest `~/agent-home`.
+3. Where should the agent's home directory live? Suggest `~/.assistant` or `~/agent-home`.
 4. Chat (Layer 3, optional): connect Telegram, Discord, Slack or Lark now, or stay CLI-only?
 5. Which layers now?
    - Minimal, recommended first: Layer 1 (brain and memory) and Layer 2 (active pulse).
@@ -30,10 +30,11 @@ Use whatever language the user is comfortable with for scripts. POSIX sh and the
 
 ### Layer 1
 
-1. Create the layout under the workspace root:
+1. Create the pure-trio layout under the workspace root:
    ```text
    AGENTS.md
    pulse.md
+   rules.json            # optional: external redlines & corrections injected via hook
    skills/dreaming/SKILL.md
    diary/
    scripts/
@@ -41,10 +42,11 @@ Use whatever language the user is comfortable with for scripts. POSIX sh and the
 2. Copy `templates/AGENTS.md` to `AGENTS.md` and adapt it. If the CLI expects another filename (`CLAUDE.md`, `GEMINI.md`), symlink it.
 3. Copy `templates/dreaming.md` to `skills/dreaming/SKILL.md`.
 4. Create today's `diary/YYYY-MM-DD.md`.
+5. Optional (when managing multiple ongoing projects): initialize `memory.sqlite` (L1 raw events + L2 entity state cards via a single-writer daemon) and configure a SessionStart / PreInvocation hook to inject only the 14-day active entity summary and `rules.json` redlines.
 
 ### Layer 2
 
-1. Copy `templates/pulse.md` to `pulse.md` and seed two or three real tasks the user mentions.
+1. Copy `templates/pulse.md` to `pulse.md` and seed two or three real agent-tracked tasks the user mentions (keep purely manual personal tasks in the user's own to-do app). Ensure every non-daily item has a valid date.
 2. Write `scripts/next` following `spec/02-active-pulse.md`. It takes `<when> <reason>`, writes `state/next.json`, and arms one one-shot native timer:
    - macOS: a `launchd` user agent, or `at`
    - Linux: `systemd-run --user --on-calendar=...`, or `at`
@@ -70,17 +72,18 @@ Use whatever language the user is comfortable with for scripts. POSIX sh and the
 
 ### Layer 5
 
-1. Write the user's real model mapping for tiers T1 to T5 in `skills/dispatch/SKILL.md`.
-2. Add `scripts/awareness`, which prints JSON with `idle_seconds`, `quiet_hours` and `interruption_cost`.
-3. Make sure browser and CLI helpers run headless and don't take focus.
+1. Create `skills/dispatch/SKILL.md` and a separate `skills/dispatch/references/model-profiles.md` mapping abstract tiers `T1–T5` to the user's current models (zero hardcoded model names in specs).
+2. Wire an optional `PreInvocation` hook that reads `entity:` from a subagent's brief header and injects read-only L2 state cards for those entities.
+3. Add `scripts/awareness`, which prints JSON with `idle_seconds`, `quiet_hours` and `interruption_cost`.
+4. Make sure browser and CLI helpers run headless and don't take focus.
 
 ## Step 4: check, and show the output
 
 For every enabled layer, run the check and show the user the real output.
 
-- [ ] Layer 1: `AGENTS.md` is loaded by the CLI, today's diary exists, the skill index is clean.
-- [ ] Layer 2: `pulse.md` has valid dates. `scripts/next +2m "smoke test"` writes `state/next.json` and arms a timer you can see, then either cancel it or let it fire.
+- [ ] Layer 1: `AGENTS.md` is loaded by the CLI, today's diary exists, the skill index is clean, and any enabled `rules.json` / `memory.sqlite` hook injects without bloating the system prompt.
+- [ ] Layer 2: Every non-daily item in `pulse.md` has a valid date. `scripts/next +2m "smoke test"` writes `state/next.json` and arms a timer you can see, then either cancel it or let it fire.
 - [ ] Layer 3: `edge-watch.sh` prints nothing and exits 0 when nothing changed, and prints valid JSON after a change you cause on purpose. `peek` and `say` work in a test DM.
 - [ ] Layer 4: the dashboard answers on `localhost` with real local data and has no chat widget.
-- [ ] Layer 5: `scripts/awareness` prints valid JSON, and the tier table is filled in.
+- [ ] Layer 5: `scripts/awareness` prints valid JSON, and the dynamic `T1–T5` tier table is filled in.
 - [ ] Nothing in the background polls a model in a loop.

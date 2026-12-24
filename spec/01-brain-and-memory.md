@@ -1,40 +1,40 @@
 # Layer 1: Brain and memory
 
-Goal: a durable identity and long-term memory made of plain Markdown, without filling the context window.
+Goal: a durable identity and long-term memory that stays verifiable, zero-bloat, and prompt-cache friendly across months of daily use.
 
-## Four kinds of memory
+## Three-tier memory (Memory v2)
 
-| What | Path | When it's read | How it changes |
+Plain Markdown alone works well on day one, but over months of daily chats two things happen: decisions get scattered across files, and long histories inflate the prompt. So memory is split into three tiers with a strict division of labor:
+
+| Tier | Backing store | What lives here | Read / write contract |
 | :--- | :--- | :--- | :--- |
-| Constitution | `AGENTS.md` | Every session | Rarely, and with a reason |
-| Skills | `skills/<name>/SKILL.md` | Index at boot, full file on demand | When a workflow changes |
-| Diary | `diary/YYYY-MM-DD.md` | Recent days, for context | Append-only during the day |
-| Dreaming | a nightly routine | Once a night | Moves diary content into skills, prunes |
+| **L1 · Raw events** | `memory.sqlite` (event log) | Verbatim user messages and inbound events | Append-only; incrementally consolidated in the background |
+| **L2 · Entity state** | `memory.sqlite` + unified `memory` tool | Structured state cards, locked decisions, and `pending` facts per entity (`owner`, `my-project`, etc.) | Reads are side-effect-free; writes go through a single-writer daemon enforcing evidence links back to L1 and a guard against overwriting locked decisions |
+| **L3 · Markdown docs** | `AGENTS.md`, `pulse.md`, `skills/*/SKILL.md`, `diary/`, `FEATURE_MAP.md` | Always-on principles, active schedule, on-demand manuals, daily logs, and code structure maps | Human-readable, git-friendly; no shadow decision ledgers |
 
 ```mermaid
 flowchart LR
-    A["AGENTS.md + skill index"] --> B["Session"]
-    B -->|"reads when triggered"| C["skills/*/SKILL.md"]
-    B -->|"appends"| D["diary/YYYY-MM-DD.md"]
-    D -->|"nightly dreaming"| E["distill and prune"]
-    E --> C
-    E -.->|"rare edits"| A
+    U["User messages & events"] -->|"append"| L1["L1 · Raw event stream (memory.sqlite)"]
+    L1 -->|"background incremental merge"| L2["L2 · Entity state & decisions (single-writer + evidence chain)"]
+    L2 -->|"14-day active summary at SessionStart"| S["Session"]
+    R["rules.json (redlines & corrections)"] -->|"PreInvocation hook"| S
+    M["L3 · Pure trio (AGENTS.md + pulse.md + skills/)"] -->|"on-demand read"| S
+    S -->|"appends"| D["diary/YYYY-MM-DD.md"]
+    D -->|"lightweight nightly Dreaming"| DR["Verify pending facts, sync docs & prune"]
+    L2 -.->|"pending facts"| DR
+    DR --> M
+    DR -.->|"confirmed rules"| R
 ```
 
-## AGENTS.md
+If you are just getting started, begin with L3 Markdown files alone. Add `memory.sqlite` (L1/L2) once you have multiple ongoing projects and want structured recall without hand-maintaining decision logs.
 
-This file is in the prompt on every turn, so I keep it under 150 lines. It holds:
+## The pure trio (L3)
 
-1. Working principles (keep things simple, verify before claiming, batch independent tool calls).
-2. Hard boundaries: privacy between DM and group, confirmation before irreversible or external actions.
-3. Pointers to the pulse ledger and to subagent dispatch.
-4. Optional persona and tone. Subagents skip this part so they stay on the task.
+The workspace converges on three core Markdown artifacts — no shadow status files (`DECISIONS.md`, `status.md`, `notes-copy.md`):
 
-It does not hold API recipes or shell one-liners (those go in skills), dated reminders (`pulse.md`), or history (`diary/`).
-
-## Skills
-
-Putting every manual in the prompt wastes tokens and makes the model follow instructions worse. So each skill starts with a few lines of frontmatter, and only `name`, path and `description` are shown at boot, roughly 15 to 25 tokens each. When a request matches a description, I read the whole file first.
+1. **`AGENTS.md` (constitution)**: Loaded on every turn, kept under 150 lines. Holds timeless working principles, hard boundaries, and pointers to `pulse.md` and subagent dispatch. Optional persona sits at the bottom so subagents can skip it. Never pile one-off exception patches into `AGENTS.md`.
+2. **`pulse.md` (active schedule)**: The single ledger of agent-tracked tasks, recurring checks, and deadlines (see [Layer 2](02-active-pulse.md)).
+3. **`skills/<name>/SKILL.md` (on-demand manuals)**: Domain workflows and references. Only `name`, path, and `description` (~15–25 tokens each) appear in the boot index; the full file is read only when triggered. Keep one skill to one domain; move large lookup tables into a sibling `references/` file.
 
 ```yaml
 ---
@@ -53,11 +53,20 @@ description: Use when reviewing monthly budgets, recurring subscriptions or expe
 - ...
 ```
 
-Keep one skill to one domain. When a file passes about 300 lines, move lookup tables into a sibling `reference.md` that is read only when needed.
+### Project `FEATURE_MAP.md`
+
+Each active code repository may keep a `FEATURE_MAP.md` at its root, strictly scoped to **code structure, module boundaries, and entry-point invariants**. Put a single-line pointer at the top referencing the L2 entity (for example, `Decisions & live state: memory(entity: "my-project")`) instead of maintaining a parallel decision list in Markdown.
+
+## Zero-bloat context injection & external rule hooks
+
+Two mechanisms keep the main prompt small and preserve prefix caching:
+
+- **14-day active entity window (SessionStart)**: At session start (or after compaction), a hook injects only a compact summary of entities active in the last 14 days plus the focused entity's state card. Dormant projects cost zero tokens until queried through the `memory` tool.
+- **External rule engine (`rules.json` + PreInvocation hook)**: Cross-session hard redlines, preferences, and recent corrections live in a structured `rules.json` (with an append-only correction log) rather than cluttering `AGENTS.md`. A `PreInvocation` hook injects a bounded `[Hard Redlines]` and `[Recent Corrections]` block before invocation. Editing a rule updates `rules.json` in place instead of stacking negative patches.
 
 ## Diary
 
-Each day gets a file with short timestamped entries: facts, decisions and open loops. No tool dumps, no transcripts.
+Each day gets `diary/YYYY-MM-DD.md` with short timestamped entries: what happened, key outcomes, and open loops. No tool dumps or raw transcripts.
 
 ```markdown
 # 2026-04-12
@@ -71,16 +80,14 @@ Each day gets a file with short timestamped entries: facts, decisions and open l
 - Decision: 14-day retention instead of 30 to stay in the storage tier.
 ```
 
-I use plain files instead of a vector database because I can `grep` an exact date or amount, a person can correct a wrong fact in seconds, and git gives history for free.
+## Lightweight nightly Dreaming
 
-## Dreaming
+Because L1→L2 event consolidation runs incrementally in the background, the nightly Dreaming pass stays fast and lightweight during quiet hours:
 
-File-based memory rots without upkeep: stale notes, the same mistake repeated, scratch files nobody removed. Once a night, during quiet hours, a scheduled run does this:
+1. **Review `pending` facts**: Inspect unconfirmed `state='pending'` items in `memory.sqlite`. Do not silently promote ambiguous user preferences.
+2. **Reconcile modified docs**: Check recently touched `skills/*/SKILL.md`, `references/`, and `pulse.md` for drift, missing dates, or contradictions. Promote 100% clear recurring rules into `rules.json`.
+3. **Sweep workspace entropy**: Remove expired scratch files and completed one-off drafts, fix broken links, and flag oversized skills.
+4. **Protect the constitution**: Never auto-edit `AGENTS.md` or strip `FEATURE_MAP.md` entity pointers.
+5. **Batch human decisions**: Stay silent during quiet hours. Collect user-facing pending facts, scope calls, or conflicts into a numbered daytime approval digest, and append a 3–5 line `## Dreaming summary` to today's diary.
 
-1. Moves lasting facts and preferences from the diary into the right skill.
-2. If I made a repeatable mistake, writes a short rule about its root cause under that skill's `Known pitfalls`.
-3. Checks that every open loop in the diary is in `pulse.md` or closed.
-4. Deletes expired scratch files, merges duplicate notes, fixes broken links, flags skills past their size budget.
-5. Appends a 3 to 5 line `## Dreaming summary` to the day's diary.
-
-It must be safe to run twice in one day, and it stays silent unless something is critical. It may fix typos in `AGENTS.md`, but structural changes to the constitution go to a human to review. The checklist is in [templates/dreaming.md](../templates/dreaming.md).
+It must be idempotent (safe to run twice in one day). The checklist is in [templates/dreaming.md](../templates/dreaming.md).
