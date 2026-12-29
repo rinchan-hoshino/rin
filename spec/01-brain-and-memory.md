@@ -1,93 +1,117 @@
 # Layer 1: Brain and memory
 
-Goal: a durable identity and long-term memory that stays verifiable, zero-bloat, and prompt-cache friendly across months of daily use.
+Goal: a durable identity and long-term memory architecture that stays verifiable, compact, and prefix-cache friendly across months of continuous operation.
 
-## Three-tier memory (Memory v2)
+## Static/dynamic prompt synthesis at session boundaries
 
-Plain Markdown alone works well on day one, but over months of daily chats two things happen: decisions get scattered across files, and long histories inflate the prompt. So memory is split into three tiers with a strict division of labor:
+The root instruction file (`AGENTS.md`, or a symlink to the filename expected by the local coding CLI) is a synthesized artifact produced from two source files:
 
-| Tier | Backing store | What lives here | Read / write contract |
-| :--- | :--- | :--- | :--- |
-| **L1 · Raw events** | `memory.sqlite` (event log) | Verbatim user messages and inbound events | Append-only; incrementally consolidated in the background |
-| **L2 · Entity state** | `memory.sqlite` + unified `memory` tool | Structured state cards, locked decisions, and `pending` facts per entity (`owner`, `my-project`, etc.) | Reads are side-effect-free; writes go through a single-writer daemon enforcing evidence links back to L1 and a guard against overwriting locked decisions |
-| **L3 · Markdown docs** | `AGENTS.md`, `pulse.md`, `skills/*/SKILL.md`, `diary/`, `FEATURE_MAP.md` | Always-on principles, active schedule, on-demand manuals, daily logs, and code structure maps | Human-readable, git-friendly; no shadow decision ledgers |
+1. **`prompt/system-static.md`** (user-owned): timeless rules, safety boundaries, architectural wiring, and optional persona slots. The agent reads it and never edits it automatically.
+2. **`prompt/system-dynamic.md`** (agent-maintained): concise, verified cross-session operational calibrations promoted during scheduled offline consolidation (`dreaming`), split into work calibrations (shared with subagents) and interaction calibrations (main session only).
 
-```mermaid
-flowchart LR
-    U["User messages & events"] -->|"append"| L1["L1 · Raw event stream (memory.sqlite)"]
-    L1 -->|"background incremental merge"| L2["L2 · Entity state & decisions (single-writer + evidence chain)"]
-    L2 -->|"14-day active summary at SessionStart"| S["Session"]
-    R["rules.json (redlines & corrections)"] -->|"PreInvocation hook"| S
-    M["L3 · Pure trio (AGENTS.md + pulse.md + skills/)"] -->|"on-demand read"| S
-    S -->|"appends"| D["diary/YYYY-MM-DD.md"]
-    D -->|"lightweight nightly Dreaming"| DR["Verify pending facts, sync docs & prune"]
-    L2 -.->|"pending facts"| DR
-    DR --> M
-    DR -.->|"confirmed rules"| R
-```
+The synthesis script ([`examples/sync-prompt.sh`](../examples/sync-prompt.sh)) merges both sources into `AGENTS.md` atomically and idempotently (preserving file `mtime` when unchanged). Synthesis runs **only at new session start or idle session-rotation/compaction boundaries** when no subagents are active. Keeping `AGENTS.md` byte-for-byte stable across active turns preserves model prefix prompt caching.
 
-If you are just getting started, begin with L3 Markdown files alone. Add `memory.sqlite` (L1/L2) once you have multiple ongoing projects and want structured recall without hand-maintaining decision logs.
+## Core workspace files
 
-## The pure trio (L3)
+The Markdown layer converges on three core artifacts without parallel shadow status files (`DECISIONS.md`, `status.md`, `notes-copy.md`):
 
-The workspace converges on three core Markdown artifacts — no shadow status files (`DECISIONS.md`, `status.md`, `notes-copy.md`):
-
-1. **`AGENTS.md` (constitution)**: Loaded on every turn, kept under 150 lines. Holds timeless working principles, hard boundaries, and pointers to `pulse.md` and subagent dispatch. Optional persona sits at the bottom so subagents can skip it. Never pile one-off exception patches into `AGENTS.md`.
-2. **`pulse.md` (active schedule)**: The single ledger of agent-tracked tasks, recurring checks, and deadlines (see [Layer 2](02-active-pulse.md)).
-3. **`skills/<name>/SKILL.md` (on-demand manuals)**: Domain workflows and references. Only `name`, path, and `description` (~15–25 tokens each) appear in the boot index; the full file is read only when triggered. Keep one skill to one domain; move large lookup tables into a sibling `references/` file.
+1. **`AGENTS.md` (synthesized constitution)**: Loaded on every turn and kept concise. Holds safety boundaries, workspace wiring, and user-defined working principles.
+2. **`pulse.md` (active task ledger)**: Read on demand during scheduled wakeups, task planning, or turn wrap-up rather than injected on every turn (see [Layer 2](02-active-pulse.md)).
+3. **`skills/<name>/SKILL.md` (on-demand domain manuals)**: Only each skill's `name`, path, and short trigger `description` appear in the boot index; the full file is loaded when triggered. Entry `SKILL.md` files hold triggers, core procedures, and constraints; large tables, historical archives, and catalogs belong in sibling `references/*.md` files.
 
 ```yaml
 ---
 name: finance-review
-description: Use when reviewing monthly budgets, recurring subscriptions or expense logs.
+description: Use when reviewing monthly budgets, recurring subscriptions, or expense logs.
 ---
 # Finance review
+
+## Reference index
+- Expense catalog: `references/accounts.md`
 
 ## Source of truth
 - `data/expenses.csv`
 
 ## Procedure
 1. ...
-
-## Known pitfalls
-- ...
 ```
 
 ### Project `FEATURE_MAP.md`
 
-Each active code repository may keep a `FEATURE_MAP.md` at its root, strictly scoped to **code structure, module boundaries, and entry-point invariants**. Put a single-line pointer at the top referencing the L2 entity (for example, `Decisions & live state: memory(entity: "my-project")`) instead of maintaining a parallel decision list in Markdown.
+Each active code repository may maintain a root `FEATURE_MAP.md` scoped strictly to **code structure, module boundaries, and entry-point invariants**. Place a single-line pointer at the top referencing the L2 entity (for example, `Decisions & live state: memory(entity: "my-project")`) so architectural facts stay in one place.
 
-## Zero-bloat context injection & external rule hooks
+## Tiered memory and scheduled offline consolidation
 
-Two mechanisms keep the main prompt small and preserve prefix caching:
+Plain Markdown suffices for simple single-project setups. Once an agent coordinates multiple long-running projects and daily conversations, structured memory (`memory.sqlite`) adds verifiable recall across three tiers:
 
-- **14-day active entity window (SessionStart)**: At session start (or after compaction), a hook injects only a compact summary of entities active in the last 14 days plus the focused entity's state card. Dormant projects cost zero tokens until queried through the `memory` tool.
-- **External rule engine (`rules.json` + PreInvocation hook)**: Cross-session hard redlines, preferences, and recent corrections live in a structured `rules.json` (with an append-only correction log) rather than cluttering `AGENTS.md`. A `PreInvocation` hook injects a bounded `[Hard Redlines]` and `[Recent Corrections]` block before invocation. Editing a rule updates `rules.json` in place instead of stacking negative patches.
+| Tier | Backing store | What lives here | Read / write contract |
+| :--- | :--- | :--- | :--- |
+| **L1 · Raw events** | `memory.sqlite` (event log) | Verbatim user messages and inbound events with monotonic sequence numbers (`event_seq`) | Append-only during live turns; indexed locally for direct search |
+| **L2 · Entity state** | `memory.sqlite` + single-writer `memory` interface | Structured entity facts, decisions (`pinned=0` evolvable vs. `pinned=1` locked constraints), preferences, status snapshots, and `pending` confirmations | Side-effect-free reads; writes go through a single-writer gate enforcing L1 evidence links (`[s<seq>]`) and monotonic `event_seq` watermarks |
+| **L3 · Markdown docs** | `AGENTS.md`, `pulse.md`, `skills/`, `diary/`, `FEATURE_MAP.md` | Always-on boundaries, active schedule, domain procedures, daily logs, and code maps | Human-readable, git-friendly single sources of truth |
+
+```mermaid
+flowchart LR
+    U["User messages & events"] -->|"append L1"| L1["L1 · Raw event stream (memory.sqlite)"]
+    U -->|"live decision override"| L2["L2 · Entity state & L0 cards (single-writer gate)"]
+    L1 -->|"scheduled offline consolidation (dual-lane cursor)"| L2
+    L2 -->|"active-window cards + recent unmerged excerpts"| S["Session boundary"]
+    P["prompt/system-{static,dynamic}.md"] -->|"sync-prompt.sh at boundary"| A["AGENTS.md"]
+    A --> S
+    M["pulse.md & skills/"] -->|"on-demand read"| S
+    S -->|"appends"| D["diary/YYYY-MM-DD.md"]
+    D --> DR["Scheduled offline dreaming"]
+    L1 -.->|"unconsolidated windows"| DR
+    DR -->|"verified calibrations & cleanup"| P
+    DR --> M
+```
+
+### Online turn-time path
+
+- **Raw capture and direct search**: Inbound messages append to L1 with local search indexing so recent conversation remains directly queryable.
+- **Immediate decision override**: Whenever the user explicitly makes, revises, or reverses a decision during a live turn, the coordinator writes the updated state directly to L2 through the single-writer interface (unpinning superseded locks if needed).
+- **Progressive context at session boundaries**: At session start or rotation boundaries, the runtime loads active entity cards (for example, entities active within the last 14 days) alongside a compact excerpt of recent unconsolidated user messages (for example, within the last 24 hours). Dormant entities consume zero tokens until explicitly queried.
+
+### Scheduled offline consolidation (`dreaming`)
+
+Batch L1-to-L2 consolidation runs on a quiet-hours schedule (such as daily at 04:00) using the workspace's primary agent runtime:
+
+1. **Dual-lane cursor queue (priority + backlog)**: Unconsolidated L1 windows are drained through two lanes — a recent-priority lane (for example, 70% of batch capacity for the last 24 hours) and a historical FIFO backlog lane (for example, 30% for older windows). Downtime or traffic spikes catch up smoothly in order without dropping older history.
+2. **Single-writer gate and monotonic `event_seq` watermark**: Every L2 mutation must cite its source L1 event sequence (`[s<seq>]`). The single-writer interface rejects stale backlog writes whose `event_seq` precedes a newer confirmed state, routes conflicts with `pinned=1` hard constraints into `pending` for human confirmation, validates UTF-8 integrity, and archives expired temporary `status` records.
+3. **Deterministic L0 summaries and progressive entity cards**: Each entity's compact top-level L0 summary is regenerated by a deterministic pure function directly from active L2 slots. Sessions load either the compact summary or the full entity state card depending on relevance.
+4. **Prompt calibration and workspace sweep**: A read-only review inspects `prompt/system-dynamic.md`, recently modified skills, `pulse.md`, and `diary/` entries to consolidate cross-domain calibrations, replace duplicated rules with single-line pointers, prune expired scratch files, and batch any ambiguous `pending` items into a short daytime approval digest.
+
+The offline pass is idempotent. See [`templates/dreaming.md`](../templates/dreaming.md) for the checklist.
 
 ## Diary
 
-Each day gets `diary/YYYY-MM-DD.md` with short timestamped entries: what happened, key outcomes, and open loops. No tool dumps or raw transcripts.
+Each day gets `diary/YYYY-MM-DD.md` with brief timestamped entries recording actions, outcomes, and open loops — never raw tool dumps or full transcripts.
 
 ```markdown
 # 2026-04-12
 
 ## 09:15 Morning check
 - Calendar has two meetings today (14:00 design review, 16:30 dentist).
-- Staging TLS certificate expires soon. Added a Q1 item to `pulse.md`.
+- Staging TLS certificate expires soon. Added a follow-up in `pulse.md`.
 
 ## 18:40 Backup audit
 - Weekly off-site backup finished, 42.3 GB, no errors.
-- Decision: 14-day retention instead of 30 to stay in the storage tier.
+- Decision recorded in L2: 14-day retention to stay within storage tier.
 ```
 
-## Lightweight nightly Dreaming
+## Isolated plain-text snapshots and offline rescue card
 
-Because L1→L2 event consolidation runs incrementally in the background, the nightly Dreaming pass stays fast and lightweight during quiet hours:
+### Isolated snapshot repository (`brain-snapshots/`)
 
-1. **Review `pending` facts**: Inspect unconfirmed `state='pending'` items in `memory.sqlite`. Do not silently promote ambiguous user preferences.
-2. **Reconcile modified docs**: Check recently touched `skills/*/SKILL.md`, `references/`, and `pulse.md` for drift, missing dates, or contradictions. Promote 100% clear recurring rules into `rules.json`.
-3. **Sweep workspace entropy**: Remove expired scratch files and completed one-off drafts, fix broken links, and flag oversized skills.
-4. **Protect the constitution**: Never auto-edit `AGENTS.md` or strip `FEATURE_MAP.md` entity pointers.
-5. **Batch human decisions**: Stay silent during quiet hours. Collect user-facing pending facts, scope calls, or conflicts into a numbered daytime approval digest, and append a 3–5 line `## Dreaming summary` to today's diary.
+Rather than running `git init` directly in a root directory that holds credentials or live SQLite binaries, sync an explicit allowlist of plain-text workspace files into a dedicated `brain-snapshots/` Git repository:
 
-It must be idempotent (safe to run twice in one day). The checklist is in [templates/dreaming.md](../templates/dreaming.md).
+- `AGENTS.md` (read-only mirror), `prompt/`, `pulse.md`, `skills/*/SKILL.md`, `skills/*/references/*.md`, `diary/*.md`, job configs, and a deterministic `id ASC` JSONL export of L2 facts (`l2-facts-dump.jsonl`).
+- Physically exclude `secrets/`, `.sqlite` databases, caches, and binary media.
+
+### Three-tier offline rescue card (`RESCUE.md`)
+
+Keep a single-page `RESCUE.md` (printable or synced off-machine) covering three recovery levels:
+
+1. **Service recovery**: restart the local bridge, scheduler watchdog, and agent session on the same host.
+2. **CLI takeover**: point any alternate coding CLI at `prompt/system-{static,dynamic}.md`, `pulse.md`, `skills/`, `memory.sqlite` (or `l2-facts-dump.jsonl`), and the standalone chat bridge CLI.
+3. **Bare-metal restore**: restore the latest backup onto a replacement machine, copy consistent hot backups of SQLite databases before booting services, re-register OS timers, and start the runtime.

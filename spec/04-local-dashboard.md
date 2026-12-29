@@ -1,63 +1,61 @@
 # Layer 4: Local dashboard
 
-Goal: a few fast local web views for things that are awkward in chat, without building a second chat client or moving data into a backend.
+Goal: provide focused localhost web views for durable artifacts and visual tools that read poorly in chat, without building a parallel chat client or duplicating workspace state into a separate backend database.
 
 ## The boundary
 
-Every personal agent project is tempted to grow a control-center web app with a chat box, an approval queue, a log viewer and settings forms. Don't. One rule:
+A personal agent workspace works best with a clear separation between chat and web views:
 
-> Conversation, quick commands and approvals stay in chat (Layer 3). The dashboard only shows durable artifacts and small visual tools.
+> Conversation, quick commands, and approvals stay in chat (Layer 3). The local dashboard displays durable artifacts and purpose-built visual tools.
 
 Good fits:
 
-- A daily digest: news, filtered feeds, reading lists.
-- Study tools: flashcards, quizzes, a progress heatmap.
-- A diary and report archive with a calendar over `diary/YYYY-MM-DD.md`.
-- Tables and galleries: inventory, subscriptions, checklists.
+- **Overview and schedule status**: current operational state, recent runs, and upcoming dates read directly from workspace files.
+- **Diary and memory archive**: calendar-indexed reading view over `diary/YYYY-MM-DD.md` and searchable read-only views of L2 entity cards.
+- **Long-form artifacts**: daily briefings, research reports, visual diffs, and generated documents.
+- **Domain-specific visual tools**: custom interactive utilities tailored to the user's own workflows.
 
 Poor fits:
 
-- A chat box. You already have a chat app on your phone, and a second history is one more thing to maintain.
-- An approval inbox. Approving is one tap in chat. Opening a browser tab for it breaks the flow.
-- Copies of file data in a separate database that can drift from the files.
+- **A duplicate chat box**: maintaining a second conversation history alongside your primary chat client splits context.
+- **An approval inbox**: quick confirmations belong in chat rather than behind an extra browser tab.
+- **A parallel backend database**: copying Markdown or `memory.sqlite` state into a separate web-app database introduces synchronization drift.
 
-## Files are the source of truth
+## Files and local SQLite are the source of truth
 
 ```mermaid
 flowchart TB
-    W["Workspace files<br/>Markdown and optional SQLite"]
+    W["Workspace files<br/>Markdown and local SQLite"]
     A["Agent, layers 1 to 3"]
     S["Local web server<br/>localhost only"]
     B["Browser"]
     A <-->|"file I/O"| W
     W -->|"read"| S
-    S -->|"small write-backs"| W
+    S -->|"atomic small write-backs"| W
     S <--> B
 ```
 
-1. Articles, digests, diaries and notes are `.md` files with minimal frontmatter.
-2. Use a SQLite file only when you need real queries or frequent small writes, such as spaced-repetition intervals or an inventory with dimensions and tags.
-3. Avoid a build step. Server-rendered HTML with a bit of plain CSS and JS starts instantly and has no dependency tree to rot.
+1. **Direct file reads**: Articles, briefings, diaries, and notes remain plain Markdown files on disk; the dashboard reads them directly.
+2. **SQLite when structured queries help**: Use local SQLite databases when a view needs indexed filtering or frequent structured writes, keeping the same file accessible to both the agent and the web process.
+3. **Frontend stack is user choice**: Choose whatever rendering approach fits your local toolchain — server-rendered HTML, a lightweight static bundle, or a modern SPA — as long as the workspace files and local SQLite remain the single source of truth.
 
-## Contract
+## Operational contract
 
 | Property | Requirement |
 | :--- | :--- |
-| Bind address | `localhost` by default. Exposing it needs an explicit private tunnel with auth |
-| Data | Local files under the workspace root |
-| Process | One small process under `launchd` or `systemd`, or started on demand |
-| If it's down | Layers 1 to 3 keep working |
-| Write-backs | Atomic, so the agent sees the new state on its next turn |
+| Bind address | `localhost` by default; remote access requires an explicit authenticated private tunnel |
+| Data source | Local Markdown and SQLite files under the workspace root |
+| Process model | Single local service managed by `launchd`/`systemd` or started on demand |
+| Fault isolation | If the dashboard is stopped, Layers 1 to 3 continue operating normally |
+| Write-backs | Atomic writes so the agent observes consistent state on its next turn |
 
-## A flat route map
+## Example route layout
 
 ```text
-GET  /                   today's digest card and links
-GET  /digest/YYYY-MM-DD  rendered daily digest
-GET  /diary/YYYY-MM-DD   diary viewer with calendar sidebar
-GET  /study              flashcards
-POST /study/grade        write a review result to SQLite or JSON
-GET  /inventory          filterable table
+GET  /                   workspace overview and schedule status
+GET  /diary/YYYY-MM-DD   diary archive and memory browser
+GET  /artifacts/*        rendered long-form briefings, reports, and diffs
+GET  /tools/*            optional custom domain views chosen by the user
 ```
 
-Your coding CLI can build each view in an afternoon, and you can delete one just as easily when you stop using it.
+Because every view sits directly on local files, views can be added, redesigned, or deleted independently without touching the core agent runtime.

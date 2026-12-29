@@ -2,7 +2,10 @@
 # edge-watch.sh: run a command, compare its output with the last run, and
 # stay silent unless something changed. Plain POSIX sh.
 #
-# Usage: edge-watch.sh [--state-dir DIR] --id NAME [--once] COMMAND [ARGS...]
+# Usage: edge-watch.sh [--state-dir DIR] --id NAME [--once] [--] COMMAND [ARGS...]
+#
+#   COMMAND [ARGS...] is executed directly without re-splitting arguments.
+#   When a shell pipeline or redirection is needed, pass: sh -c 'cmd1 | cmd2'
 #
 #   unchanged (or first run, which only records a baseline): no output, exit 0
 #   changed: one JSON line on stdout, exit 0
@@ -34,7 +37,7 @@ esac
 mkdir -p "$state_dir" || exit 1
 [ -e "$state_dir/$id.disarmed" ] && exit 0
 
-cur=$(sh -c "$*") || { echo "edge-watch: command failed" >&2; exit 1; }
+cur=$("$@") || { echo "edge-watch: command failed" >&2; exit 1; }
 
 # First run: record the baseline and stay quiet.
 if [ ! -e "$state_dir/$id.last" ]; then

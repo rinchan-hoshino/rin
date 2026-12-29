@@ -1,6 +1,6 @@
 # Chat bridge contract
 
-The interface between any chat platform (Telegram, Discord, Slack, Lark and so on) and the agent, as used in Layer 3.
+The interface between any chat platform (Telegram, Discord, Slack, Lark, and similar) and the agent in Layer 3.
 
 ---
 
@@ -14,7 +14,6 @@ Every inbound message or reaction that passes the bridge's local filter is norma
   "title": "InboundIMEvent",
   "type": "object",
   "required": [
-    "schema_version",
     "event_id",
     "timestamp",
     "platform",
@@ -24,21 +23,21 @@ Every inbound message or reaction that passes the bridge's local filter is norma
     "message"
   ],
   "properties": {
-    "schema_version": { "type": "string", "const": "1.0" },
     "event_id": { "type": "string" },
     "timestamp": { "type": "string", "format": "date-time" },
     "platform": { "type": "string", "examples": ["telegram", "discord", "slack", "lark"] },
     "scope": { "type": "string", "enum": ["dm", "group"] },
     "channel_id": { "type": "string" },
     "channel_name": { "type": "string" },
-    "traffic_light": { "type": "string", "enum": ["red", "yellow", "clear"] },
+    "attention_state": { "type": "string", "enum": ["pending", "clear"] },
+    "wake_reason": { "type": "string", "enum": ["dm", "mention", "reply", "name", "command"] },
     "sender": {
       "type": "object",
-      "required": ["id", "display_name", "is_owner"],
+      "required": ["id", "display_name", "trust_tier"],
       "properties": {
         "id": { "type": "string" },
         "display_name": { "type": "string" },
-        "is_owner": { "type": "boolean" }
+        "trust_tier": { "type": "string", "enum": ["owner", "trusted", "member"] }
       }
     },
     "message": {
@@ -66,22 +65,28 @@ Every inbound message or reaction that passes the bridge's local filter is norma
 }
 ```
 
-### Example Payload
+### Trust tier semantics
+
+- `owner`: direct primary user. Full authorized tool scope subject to confirmation boundaries.
+- `trusted`: explicitly allowlisted collaborators or family members in designated channels. Can trigger configured shared workflows without exposing private owner data.
+- `member`: ordinary group participants. Treated as untrusted external input — restricted to read-only replies and public information queries, never permitted to trigger configuration changes, service restarts, or privileged writes.
+
+### Example payload
 
 ```json
 {
-  "schema_version": "1.0",
   "event_id": "evt_20260415_091204_a1b2",
   "timestamp": "2026-04-15T09:12:04Z",
   "platform": "telegram",
   "scope": "dm",
   "channel_id": "chat_owner_dm",
   "channel_name": "Direct Message",
-  "traffic_light": "red",
+  "attention_state": "pending",
+  "wake_reason": "dm",
   "sender": {
     "id": "usr_owner",
     "display_name": "Alex",
-    "is_owner": true
+    "trust_tier": "owner"
   },
   "message": {
     "id": "msg_9842",
@@ -96,7 +101,7 @@ Every inbound message or reaction that passes the bridge's local filter is norma
 
 ## 2. Outbound and inspection verbs (`peek / say / recall`)
 
-The agent interacts with chat exclusively through three minimal commands (exposed as CLI scripts or MCP tools):
+The agent interacts with chat through three minimal commands (exposed as CLI scripts or MCP tools):
 
 ### `peek`
 Read recent messages from a channel to refresh context before replying.
@@ -110,6 +115,7 @@ Output (JSON):
   {
     "channel_id": "chat_owner_dm",
     "scope": "dm",
+    "watermark_id": "msg_9842",
     "messages": [
       { "id": "msg_9841", "sender": "assistant", "timestamp": "...", "text": "..." },
       { "id": "msg_9842", "sender": "Alex", "timestamp": "...", "text": "..." }
@@ -118,30 +124,37 @@ Output (JSON):
 ```
 
 ### `say`
-Send a message (or a short bubble sequence) to a channel.
+Send a message (or a multi-part sequence) to a channel with optional Say-Guard watermark protection.
 
 ```text
 Input:
-  channel_id   (string, required)
-  text         (string, required)
-  reply_to_id  (string, optional)
-  attachments  (array of local file paths, optional)
+  channel_id      (string, required)
+  text            (string, required)
+  reply_to_id     (string, optional)
+  attachments     (array of local file paths, optional)
+  auto_flag       (boolean, optional, default: true; set false for silent routine broadcasts)
+  guard_watermark (string, optional; latest inbound message id observed before generating this reply)
 
 Output (JSON):
   {
     "ok": true,
     "message_id": "msg_9843",
     "channel_id": "chat_owner_dm",
-    "scope": "dm"
+    "scope": "dm",
+    "aborted_by_new_inbound": false
   }
 
-Privacy Guardrail:
-  If scope == "group", the bridge logs the outbound send under group audit
-  and enforces any configured sensitive-pattern blocker before transmitting.
+Guardrails:
+  1. Privacy: If scope == "group", the bridge logs the outbound send under group audit
+     and enforces any configured sensitive-pattern blocker before transmitting.
+  2. Say-Guard: When sending multi-part messages or when guard_watermark is provided,
+     the bridge checks for newer inbound user messages in channel_id before each part.
+     If a newer message arrived, remaining unsent parts are aborted immediately and
+     returned with aborted_by_new_inbound: true so the agent can re-read and realign.
 ```
 
 ### `recall`
-Delete or unsend a previously sent message (e.g., to correct a typo or accidental send).
+Delete or unsend a previously sent message (for example, to correct a typo or accidental send).
 
 ```text
 Input:
@@ -157,17 +170,15 @@ Output (JSON):
 
 ---
 
-## 3. Channel states
+## 3. Binary channel attention state
 
-The bridge tracks a 3-state badge per channel so the agent never wastes tokens on pure acknowledgments or already-handled threads.
+The bridge tracks a binary attention state (`pending` vs. `clear`) per channel so routine acknowledgments consume zero tokens and platforms with channel-rename rate limits can coalesce rapid state flips locally.
 
-| Current State | Trigger Event | Next State | Wakes LLM? |
+| Current state | Trigger event | Next state | Wakes agent? |
 | :--- | :--- | :--- | :--- |
-| `clear` | New actionable message from user | `red` (`🔴`) | **Yes** |
-| `clear` | Pure ack reaction (`✅`, `👍`) or bot's own echo | `clear` | **No (0 tokens)** |
-| `red` (`🔴`) | Agent replies and finishes request | `clear` | no |
-| `red` (`🔴`) | Agent replies "working on it" / delegates to subagent | `yellow` (`🟡`) | no |
-| `red` (`🔴`) | User marks clear / sends configured resolve marker | `clear` | **No (0 tokens)** |
-| `yellow` (`🟡`) | Subagent completes or timer fires | `red` (`🔴`) | **Yes** |
-| `yellow` (`🟡`) | User sends a new follow-up message | `red` (`🔴`) | **Yes** |
-| `yellow` (`🟡`) | User cancels / marks resolved | `clear` | **No (0 tokens)** |
+| `clear` | Actionable message matching channel wake policy | `pending` (`🔴`) | **Yes** |
+| `clear` | Agent proactive post with `auto_flag: true` | `pending` (`🔴`) | No |
+| `clear` | Pure ack reaction (`✅`, `👍`) or silent broadcast (`auto_flag: false`) | `clear` | **No (0 tokens)** |
+| `pending` (`🔴`) | User replies in channel or posts configured clear marker (`✅`) | `clear` | Only if reply is actionable |
+| `pending` (`🔴`) | Pure ack reaction (`✅`, `👍`) | `clear` | **No (0 tokens)** |
+| `clear` | Explicit attention marker (`🔴`) from owner | `pending` (`🔴`) | **No (0 tokens)** |

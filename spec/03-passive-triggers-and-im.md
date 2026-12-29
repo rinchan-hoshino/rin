@@ -1,32 +1,33 @@
 # Layer 3: Passive triggers and chat
 
-Goal: react to real changes and to people's messages without a model polling anything, keep the chat integration thin, and keep private things out of shared channels.
+Goal: react to real external state changes and chat messages without polling a model, keep chat integration decoupled from any specific SDK, enforce sender trust boundaries, and prevent stale multi-part replies.
 
-## 1. edge-watch
+## 1. Local change detection (`edge-watch`)
 
-I don't ask a model every ten minutes whether something changed. A script does the comparing, and the model hears about it only when the answer is yes.
+State checks run in a deterministic local script rather than waking a model on a timer:
 
-- No change: print nothing, exit 0. No tokens spent.
-- Real change: print one JSON line and exit 0. That line is what wakes me.
+- **Unchanged (or initial baseline)**: print nothing, exit 0, spend 0 tokens.
+- **Changed**: emit a single JSON line on stdout and exit 0; the host runner uses that event to wake the agent.
+- **Command failure**: write an error to stderr, leave saved state untouched, and exit 1 so transient network errors never masquerade as state transitions.
 
 ```mermaid
 flowchart LR
     S["Source<br/>HTTP, RSS, git, file"] --> W["edge-watch.sh"]
     ST["state/NAME.last"] <--> W
     W -->|"same output"| Z["exit 0, silent"]
-    W -->|"different output"| Q["JSON line, wake the agent"]
+    W -->|"different output"| Q["JSON line, wake agent"]
 ```
 
-[`examples/edge-watch.sh`](../examples/edge-watch.sh) is about 50 lines of POSIX sh. The first run records a baseline and stays silent. If the command fails, state is left alone and the exit code is 1, so a flaky network doesn't look like a change.
+[`examples/edge-watch.sh`](../examples/edge-watch.sh) executes `COMMAND [ARGS...]` directly (`"$@"`) without shell re-splitting. Pass `sh -c '...'` explicitly only when a pipeline or redirection is required:
 
 ```sh
 sh edge-watch.sh --state-dir ./state --id repo-head git rev-parse HEAD
 sh edge-watch.sh --state-dir ./state --id release --once cat ./release.txt
 ```
 
-## 2. once triggers
+## 2. One-shot triggers (`once: true`)
 
-Plenty of waits happen once: a CI run finishing, a file appearing, a price dropping. A recurring watcher left behind for a one-off wait turns into a nag. So a trigger can be marked `once`:
+One-off waits — such as a CI run completing, a package review publishing, or a game server emptying before a restart — use triggers marked `once: true`:
 
 ```json
 {
@@ -39,55 +40,50 @@ Plenty of waits happen once: a CI run finishing, a file appearing, a price dropp
 }
 ```
 
-I save it as `triggers/<id>.json`. The local runner evaluates it on a schedule without involving a model. The first time the condition goes from false to true it emits the event and disarms the trigger in the same step (the reference script writes a `.disarmed` marker, a runner can just as well move the file). It can't fire twice.
+Trigger definitions live under `triggers/<id>.json`. The local scheduler evaluates them at zero token cost. On the first `false -> true` transition, the runner emits the event and disarms or archives the trigger atomically so it cannot fire twice.
 
-## 3. Chat bridge: peek, say, recall
+## 3. Thin chat bridge (`peek`, `say`, `recall`)
 
-My brain shouldn't know about any particular chat SDK. Platform code sits in a small adapter that gives me three verbs.
+Platform-specific chat SDK logic stays isolated inside a thin adapter exposing three verbs to the agent:
 
-| Verb | What it does | Arguments |
+| Verb | Purpose | Core arguments |
 | :--- | :--- | :--- |
-| `peek` | Read recent messages of a channel | `channel_id`, `limit` (default 15) |
-| `say` | Send or reply | `channel_id`, `text`, optional `reply_to`, `attachments` |
-| `recall` | Delete a message I sent | `channel_id`, `message_id` |
+| `peek` | Read recent channel messages and current message watermark | `channel_id`, `limit` (default 15) |
+| `say` | Send a message or reply with optional Say-Guard watermark | `channel_id`, `text`, optional `reply_to_id`, `attachments`, `auto_flag`, `guard_watermark` |
+| `recall` | Delete or unsend a message posted by the agent | `channel_id`, `message_id` |
 
-Every inbound message, from whatever platform, is turned into one JSON envelope before it reaches me. The schema and verb contracts are in [`examples/im-contract.md`](../examples/im-contract.md).
+Every inbound message that passes local filtering is normalized into a platform-agnostic JSON envelope before entering the agent queue. See [`examples/im-contract.md`](../examples/im-contract.md) for the complete schema and verb contracts.
 
-## 4. Short bubbles
+## 4. Outbound delivery and Say-Guard
 
-Chat is not email. A 600-word wall of Markdown is tiring to read in a chat window.
+Two bridge-level mechanics keep outbound messaging readable and race-free without dictating personal conversational style:
 
-- Put the answer in the first message.
-- Split separate thoughts into 2 to 4 short messages of one to three sentences.
-- Short doesn't mean clipped. Write whole sentences.
-- If a report runs past about 20 lines, save it to a file or a dashboard page and send a summary with a pointer.
+- **Artifact overflow**: When a report, diff, or analysis is too long to read comfortably in a chat client, save the full artifact to disk or a local dashboard page (Layer 4) and send a concise summary with a link or file attachment suited to the user's device.
+- **Outbound Say-Guard (watermark collision guard)**: When the agent sends a multi-part reply or supplies `guard_watermark` (the latest inbound message ID observed before drafting), the bridge checks for newer inbound user messages in `channel_id` before transmitting each part. If a new message arrived while the agent was generating, the bridge immediately aborts remaining unsent parts and returns `aborted_by_new_inbound: true` so the agent can `peek` and realign instead of talking over the user.
 
-## 5. Channel states
+## 5. Binary channel attention state
 
-The bridge keeps a three-state marker per channel so I don't spend tokens on acknowledgments.
+The bridge maintains a binary attention state (`pending` vs. `clear`) per channel:
 
-| Marker | Meaning | Bridge behavior |
+| State | Meaning | Bridge behavior |
 | :--- | :--- | :--- |
-| 🔴 | Someone asked for something and it's unhandled | Queued to wake me |
-| 🟡 | Handled for now, waiting on a worker, a timer or a reply | Held, no wakeup |
-| none | Settled | Idle |
+| `pending` (`🔴`) | Channel awaits attention (actionable inbound message or proactive agent post with `auto_flag: true`) | Queues inbound actionable events to wake the agent; may reflect a visual indicator on platforms that support channel prefixes/badges |
+| `clear` | Settled | Idle |
 
-If a person reacts with a plain ✅ or 👍, or sends a configured defer or resolve marker, the bridge changes the state itself and drops the event before it reaches the model.
+Pure acknowledgment reactions (`✅`, `👍`) and configured clear markers transition `pending -> clear` directly inside the bridge and drop the event at zero token cost. On platforms with strict channel-rename rate limits, the bridge maintains a local coalescing queue so rapid `clear -> pending -> clear` transitions cancel out without unnecessary API calls.
 
 ```mermaid
-stateDiagram-v2
+stateDiagram
     [*] --> Clear
-    Clear --> Red: "message that needs a reply"
-    Red --> Yellow: "I defer or hand off to a worker"
-    Red --> Clear: "I finish, or a pure ack arrives"
-    Yellow --> Red: "follow-up or worker finishes"
-    Yellow --> Clear: "cancelled or resolved"
+    Clear --> Pending: "actionable inbound message or proactive post"
+    Pending --> Clear: "user replies, pure ack reaction, or clear marker (0 tokens)"
+    Clear --> Pending: "explicit owner attention marker (0 tokens)"
 ```
 
-## 6. DM and group privacy
+## 6. Group trust tiers, wake policies, and privacy boundaries
 
-I hold personal files, notes and finances, and I also sit in shared chats. A leak from one into the other is the failure I care about most.
+An agent that holds private files and also participates in shared channels enforces three strict boundaries:
 
-1. Every envelope carries `scope` (`dm` or `group`) and a `channel_id`.
-2. Before `say` posts anywhere outside a DM, I check that the payload contains no schedules, money, health details, family details, local paths or credentials, and that `channel_id` is the conversation I'm answering. A deterministic filter in the bridge can back this up.
-3. Group logs are stored apart from the private diary. Group talk doesn't end up in private memory, and the private diary is never loaded when I answer in a group.
+1. **Sender trust tiers (`trust_tier`)**: Every inbound envelope classifies the sender as `owner`, `trusted`, or `member`. Messages from ordinary `member` participants are treated as untrusted external input — restricted to read-only replies and public lookups, never permitted to trigger configuration edits, file writes, or service restarts.
+2. **Per-channel wake policies**: High-traffic group chats can restrict automatic wakeups to explicit `@mention` or direct replies (`wake_reason: "mention" | "reply"`), while smaller working groups may additionally allow name mentions. Non-matching group chatter stays in the bridge log at zero token cost until explicitly inspected via `peek`.
+3. **DM vs. group data isolation**: Every envelope carries `scope` (`dm` or `group`). Before `say` posts to any `group` channel, both the agent and an optional deterministic bridge filter verify that private schedules, finances, health notes, local paths, and credentials are absent. Group logs are stored separately from the private diary, and private diary files are never loaded while answering a group event.

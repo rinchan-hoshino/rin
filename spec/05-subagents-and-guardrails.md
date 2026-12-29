@@ -1,76 +1,76 @@
 # Layer 5: Subagents and guardrails
 
-Goal: keep the main session fast and clean by handing heavy work to isolated workers, prevent drift across multi-round changes, route dynamically by capability tier, and avoid disrupting the person I work for or their machine.
+Goal: keep the main session focused on user intent and orchestration, delegate substantive work to role-separated workers with verbatim requirement fidelity, manage long-session context cleanly, and avoid disrupting the user or their desktop.
 
-## 1. A thin main session
+## 1. Coordinator role and co-design challenge
 
-If the main session reads 40,000 tokens of compiler output and CSS diffs, it gets slow and stops being able to hold a conversation. So it stays small.
+When the main session absorbs tens of thousands of tokens of compiler output, repository scans, and file diffs, response quality and responsiveness degrade. Layer 5 keeps the main session dedicated to four responsibilities:
 
-The main session:
+- **Intent alignment**: listen to the user, clarify open-ended requirements, and align on taste and scope.
+- **Orchestration**: prepare file-backed briefs and dispatch single-role workers.
+- **Co-design challenge**: never rubber-stamp a worker's first draft. Inspect primary evidence, challenge weak assumptions, propose improvements, and iterate with the worker until both reach consensus before moving to the next phase.
+- **User communication**: digest objective worker outputs and reply to the user in clear, direct terms.
 
-- talks with the person, clarifies what they want, and agrees on direction and taste;
-- splits work into briefs and dispatches workers;
-- checks the final result against real artifacts and command output;
-- updates `pulse.md`, `diary/`, and L2 entity decisions.
+## 2. Role-based workers and verbatim file handoff
 
-Subagents:
+Every substantive task is organized around three logically singular worker roles dispatched exclusively by the coordinator (workers never spawn nested subagents; cross-role requests route back through the coordinator):
 
-- explore the codebase and write specs;
-- implement across files, refactor, run builds and tests;
-- verify independently.
+| Role | Scope | Brief style | Expected output |
+| :--- | :--- | :--- | :--- |
+| **`exec`** | Codebase discovery, implementation, refactoring, builds, tests, CLI tooling, and routine operations | Detailed specification, exact file ownership, verification commands, and two-strike stop-loss rule | Objective change list, verbatim command stdout, and edge-case findings in `EXEC_RESULT.md` |
+| **`diverge`** | Pure read-only architecture/UX design, brainstorming, and independent holistic review (same logical role handles design and review, separated from `exec`) | Concise synthesis plus paths to primary inputs only; no raw repo bulk-scanning or code editing | Concrete design specification (`DIVERGE_DESIGN.md`) or severity-ranked four-dimensional review verdict |
+| **`art`** *(optional)* | Programmatic audio, visual, or 3D asset generation via code (excluding standard UI and documentation) | Distilled aesthetic/functional target, reference renders, and pre-built CLI tools prepared by `exec` | Final output paths, parameters, and preview renders in `ART_OUTPUT.md` |
 
-## 2. Two tracks and the anti-drift `SPEC.md` flow
+For `art` tasks, keep context lean: the coordinator distills the requirement before dispatch, and `exec` builds any required CLI wrappers or environment setup beforehand so expensive creative iterations stay focused on the asset itself.
 
-Not every task needs three stages.
+### Verbatim file bundle (`work/<slug>/`)
 
-**Small tasks** (a one-file fix, a short script, a summary, a routine audit): coordinator, one worker, a quick check by the coordinator.
+Instead of passing lossy verbal summaries across turns, every multi-step task uses a compact directory under `work/<slug>/` (see [`templates/dispatch-brief.md`](../templates/dispatch-brief.md)):
 
-**Large or risky tasks** (a new feature, a cross-branch refactor, multi-round UI/UX polish, a public release, anything touching security): design (`SPEC.md`), implement, then a disposable zero-context QA check.
+- **`OWNER_ORIGINAL.md`**: append-only ledger preserving the user's exact words and follow-up messages verbatim.
+- **`CURRENT_STATE_AUDIT.md`**: objective read-only discovery baseline produced by `exec` when existing state must be mapped first.
+- **`DIVERGE_DESIGN.md`**: consensus design specification and review records agreed between `diverge` and the coordinator.
+- **`EXEC_RESULT.md`**: objective implementation summary and real verification stdout from `exec`.
+- **`handoff/<role>.md`**: compact deterministic state handoff pack used when rotating a worker cleanly.
 
-1. **Design (`SPEC.md`)**: Before touching code on a cross-branch refactor, port, or multi-round polish, write a single authoritative `SPEC.md`. Lock down **invariants**, **reference baseline commits/branches**, and **explicit no-regression items**. Never rely on scattered chat follow-ups or bloated worker history to preserve decisions.
-2. **Implement (clean worker)**: Dispatch a fresh, baggage-free worker strictly against `SPEC.md` on disjoint files or its own working copy, running compile and unit checks.
-3. **Disposable zero-context QA**: Dispatch a brand-new verifier with **zero history from the authors** (and ideally a different model family on major milestones). Give it only `SPEC.md` and the real running output — never source code, CSS, or author logs. It exercises the real user path, reports defects ranked by severity, and is **terminated immediately after sign-off** so it never stays resident and loses its independent perspective.
+### Native-carrier prototypes and four-dimensional review
+
+For small single-point edits, the coordinator dispatches `exec` directly and spot-checks the result. For larger features, refactors, or user-facing deliverables, follow the full pipeline:
 
 ```mermaid
 flowchart LR
-    C["Coordinator"] -->|"small"| W["One worker"]
-    W --> V1["Spot check"]
-    C -->|"large / multi-round"| D["Design -> SPEC.md"]
-    D --> I["Fresh worker implements"]
-    I --> Q["Disposable zero-context QA"]
-    Q -->|"defects"| I
-    Q -->|"pass -> kill QA"| V2["Coordinator signs off"]
+    C["Coordinator + OWNER_ORIGINAL.md"] -->|"discovery (if needed)"| A["exec -> CURRENT_STATE_AUDIT.md"]
+    A --> D["diverge -> DIVERGE_DESIGN.md"]
+    D <-->|"co-design challenge"| C
+    D --> E["exec -> EXEC_RESULT.md"]
+    E --> R["diverge -> 4D holistic review"]
+    R -->|"REWORK"| E
+    R -->|"PASS"| S["Coordinator final delivery"]
 ```
 
-## 3. Entity-scoped context injection for workers
+- **1:1 native-carrier prototype first**: Whenever a deliverable targets human perception (UI layouts, notifications, copy, rendered documents, or prompt templates), produce a clean 1:1 sample in its actual viewing carrier (real rendered screenshot, plain message text, or rendered document) and align with the user before writing broad implementation code.
+- **Four-dimensional review priority**: Independent review by `diverge` evaluates deliverables in strict descending priority rather than collapsing into a unit-test-only check:
+  1. **Real-user experience, readability, and taste** (inspect the actual rendered artifact directly);
+  2. **Structural simplicity and low entropy** (minimal moving parts, zero redundancy);
+  3. **Fidelity to verbatim user intent** (`OWNER_ORIGINAL.md`);
+  4. **Functional correctness, edge cases, and mechanical verification gates**.
 
-Workers start fresh and should not read the coordinator's whole conversation. When a task belongs to specific projects, put an `entity:` header at the top of the worker's brief:
+## 3. External model profiles and empirical outcome tracking
 
-```text
-entity: my-project, billing-service
+Specifications and prompts never hardcode specific model names. A local `model-profiles.md` file maps each abstract role (`exec`, `diverge`, `art`) to whatever models are currently available in the user's environment.
 
-Implement the webhook retry backoff described in work/retry/SPEC.md...
-```
+Model selection is governed by empirical results rather than static benchmarks or automatic pass counters: record real first-pass user acceptance (`PASS`), rework events (`REWORK` with root cause), and resource usage in a local ledger (`telemetry/probation.md`), and promote or rotate default role assignments from real task outcomes.
 
-An external `PreInvocation` hook parses `entity:` and automatically injects those entities' L2 state cards and unmerged recent user messages before the worker's first turn. Workers get **read-only** access to L2 memory — they never overwrite locked user decisions directly; confirmed changes flow back through the coordinator.
+## 4. Context sweet-spot watermark and lightweight state handoff
 
-## 4. Dynamic capability tiers (`T1`–`T5`)
+Long-running sessions degrade in attention quality, latency, and cost well before reaching a model's nominal maximum context window:
 
-Model names written into specs go stale within months. The spec defines five abstract capability tiers, mapped dynamically in a separate `model-profiles.md` file (updated as models, pricing, and quotas change — zero hardcoded model names in specs or prompts):
+- **Model-tuned sweet-spot watermarks**: Configure automatic compaction and idle session-rotation watermarks around the empirical cost/quality sweet spot of whichever model powers the session, rather than letting context grow unbounded.
+- **Deterministic state handoff (`work/<slug>/handoff/<role>.md`)**: When a session or worker crosses a major phase boundary (discovery to implementation, design to review), approaches its rotation watermark, or sits idle past the model's prompt-cache keepalive window, export a compact structured handoff file capturing the goal, locked decisions, modified files, verification status, and immediate next step. Retire the stale worker instance and spawn a clean replacement reading the handoff file so continuity is preserved without paying cold-context overhead.
 
-| Tier | Profile | Typical work |
-| :--- | :--- | :--- |
-| `T1` | Fast, low-cost | Read-only lookups, data extraction, deterministic batch checks, log summaries |
-| `T2` | Balanced builder | Everyday engineering, UI implementation, test fixes, environment setup, doc updates |
-| `T3` | Independent QA | Zero-context black-box verification and user-flow testing (prefer cross-family model on big milestones) |
-| `T4` | Deep specialist | System architecture, complex state machines, authoring `SPEC.md`, tricky root-cause debugging |
-| `T5` | Scarce frontier | High-leverage breakthroughs, ambiguous design, or hard constraints where standard tiers stalled |
+## 5. Awareness snapshot and desktop guardrails
 
-Pick the lowest tier that reliably handles the job.
-
-## 5. Awareness snapshot
-
-I shouldn't message someone who is in a meeting, asleep, or away, unless it's an emergency. Before any proactive message, I read a small JSON snapshot produced by a script (`scripts/awareness`):
+Before sending proactive notifications or running local checks, read a lightweight JSON snapshot produced by `scripts/awareness`:
 
 ```json
 {
@@ -82,16 +82,16 @@ I shouldn't message someone who is in a meeting, asleep, or away, unless it's an
 }
 ```
 
-| `interruption_cost` | Not urgent (Q2, Q3) | Urgent (Q1 deadline or alert) |
+| `interruption_cost` | Routine or non-urgent | Urgent alert or hard deadline |
 | :--- | :--- | :--- |
-| `low` (active, daytime) | Send a short message | Send now |
-| `medium` (busy, focused) | Hold until a calm window | One short message |
-| `high` (quiet hours, do not disturb) | Don't send; note it in `pulse.md` for the morning | Only if an explicit critical-alert rule allows it |
+| `low` (active, daytime) | Send concise message | Send immediately |
+| `medium` (busy, focused) | Hold until a calm window | Single concise message |
+| `high` (quiet hours, do not disturb) | Defer and record in `pulse.md` | Send only if explicitly permitted by critical-alert rules |
 
-## 6. Guardrails
+### Operational guardrails
 
-1. **External rule hooks over prompt clutter.** Hard redlines and recurring corrections live in `rules.json` and are injected by a `PreInvocation` hook — never patched piecemeal into `AGENTS.md`.
-2. **Confirm before anything irreversible or external.** Pushing to a public repo, sending mail or posts to other people, moving money, and deleting data that isn't scratch all need an explicit yes, unless a skill pre-authorizes them.
-3. **Don't take over the desktop.** Browser automation, headless CLI calls, and helper scripts run headless or in a background context. They never grab the active window, mouse/keyboard focus, clipboard, or audio while someone is working.
-4. **One owner per file.** Two subagents never edit the same file at once. Give them disjoint files, or give each its own git worktree or branch, and merge before cleaning up.
-5. **"Done" needs evidence.** A worker saying it's finished proves nothing. The coordinator or zero-context QA accepts work after seeing real exit codes, diffs, screenshots, or test output.
+1. **Boundary-synthesized instructions**: Record cross-session operational calibrations in `prompt/system-dynamic.md` and synthesize `AGENTS.md` only at session boundaries; never hand-edit the synthesized root file.
+2. **Explicit confirmation for irreversible or external side effects**: Publishing to public repositories, messaging third parties, financial transactions, and deleting non-scratch data require explicit user approval unless pre-authorized by a skill.
+3. **Zero desktop disruption**: Background scripts, browser automation, and test runners execute headlessly without stealing window focus, keyboard/mouse input, clipboard, or audio.
+4. **Disjoint file ownership**: Two active workers never edit the same file concurrently; assign disjoint files or isolated git worktrees/branches and integrate before cleanup.
+5. **Evidence-backed completion**: Acceptance requires direct verification evidence — real exit codes, diffs, rendered screenshots, or test output — never a bare status claim.

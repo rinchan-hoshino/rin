@@ -1,33 +1,35 @@
 ---
 name: dreaming
-description: Use during the lightweight nightly quiet-hours pass to review pending facts in memory.sqlite, verify modified docs, reconcile pulse.md, and sweep workspace entropy.
+description: Use during scheduled offline consolidation (dreaming) to batch-consolidate L1 events into L2 entity state, refresh deterministic L0 summaries, refine prompt/system-dynamic.md and skills, reconcile pulse.md, and commit an isolated text snapshot.
 ---
 
-# Lightweight nightly dreaming
+# Scheduled offline consolidation (Dreaming)
 
-Run once a night during quiet hours. Send no chat messages unless you find a critical Q1 problem.
-Assume L1→L2 event consolidation runs incrementally in the background; this pass focuses on verification, doc consistency, and entropy reduction.
+Run on a quiet-hours schedule (for example daily at 04:00). Stay silent during quiet hours unless a critical operational failure requires immediate attention.
 
-## 1. Check pending facts and recent diffs
-- If `memory.sqlite` is enabled, query unconfirmed `state='pending'` facts.
-- Read today's `diary/YYYY-MM-DD.md` (and yesterday's if anything carried over) plus recently modified skill/reference files.
+## Stage 1: L1->L2 consolidation and L0 summary refresh (`exec`)
 
-## 2. Reconcile rules, skills, and pointers
-- Promote 100% clear, confirmed redlines or recurring habits into `rules.json` (with a correction log entry) instead of patching `AGENTS.md`.
-- Sync clear factual updates into the single owning `skills/<domain>/SKILL.md` or `references/` file. Never duplicate the same rule across two skills.
-- Hard guardrails: **never auto-edit `AGENTS.md`**, and **never strip the top `memory(entity: ...)` pointer** from any project `FEATURE_MAP.md`.
+1. **Snapshot before mutating**: Commit a pre-dreaming plain-text snapshot into the isolated snapshot repository (`brain-snapshots/`).
+2. **Pull prioritized L1 windows**: Read unconsolidated high-signal L1 event windows from the dual-lane cursor queue (recent-priority lane, e.g. 70% budget for the last 24h, plus historical backlog FIFO lane, e.g. 30% budget for older windows).
+3. **Propose evidence-linked L2 updates**: Extract durable decisions, preferences, status changes, and entity facts into a structured ops payload where every mutation cites its source L1 event sequence (`[s<seq>]`).
+4. **Apply through the single-writer gate**: Submit the payload to the single-writer `memory` interface, which enforces monotonic `event_seq` watermarks (preventing older backlog from overwriting newer state), redirects conflicts with `pinned=1` constraints to `pending`, validates UTF-8 integrity, refreshes deterministic pure-function L0 entity summaries, and archives expired temporary `status` entries.
 
-## 3. Reconcile pulse.md
-- Every open loop in the diary should have a dated item in `pulse.md`, or be closed.
-- Advance finished recurring items in place and remove completed items older than 7 days.
-- Verify every non-daily item carries a valid `YYYY-MM-DD` or `YYYY-MM-DD HH:MM` date, and no purely manual personal reminders leaked in from the user's to-do app.
+## Stage 2: Prompt calibration and workspace sweep (`diverge` -> `exec`)
 
-## 4. Sweep workspace entropy
-- Move expired scratch files, superseded audit notes, and finished one-off drafts to the trash.
-- Flag broken relative links and any `SKILL.md` over 300 lines for splitting.
-- Confirm no `once` trigger is still armed after firing.
+When new decisions, corrections, or periodic review intervals warrant cleanup:
 
-## 5. Queue human decisions, log, and arm `next`
-- Batch user-facing `pending` facts, scope calls, or doc conflicts into a concise numbered daytime approval digest (do not wake the user at night).
-- Append a 3 to 5 line `## Dreaming summary` to today's diary.
-- Compute the earliest next wakeup, arm it with `scripts/next`, and exit.
+1. **Read-only audit (`diverge`)**: Inspect `prompt/system-dynamic.md`, recently modified `skills/*/SKILL.md`, `references/`, `pulse.md`, and recent `diary/` entries. Produce an exact refinement plan:
+   - Promote verified, cross-domain operational calibrations into `prompt/system-dynamic.md`;
+   - Sink domain-specific rules into the single owning `SKILL.md` or `references/` file and replace cross-skill duplicates with single-line pointers;
+   - Retire obsolete guardrails and remove broken links or completed drafts;
+   - Enforce invariants: **never edit `prompt/system-static.md` or the synthesized `AGENTS.md`**, and **never remove the top L2 entity pointer** from any project `FEATURE_MAP.md`.
+2. **Apply and reconcile (`exec`)**:
+   - Apply approved edits to `prompt/system-dynamic.md`, `skills/`, and `pulse.md` (verify every non-fixed-clock item carries a valid `YYYY-MM-DD` date and remove completed one-off follow-ups);
+   - Move expired scratch artifacts and superseded drafts under `work/` to the system trash;
+   - Commit the post-dreaming plain-text snapshot (`brain-snapshots/`) and refresh local search indices.
+
+## Wrap-up
+
+- Queue any ambiguous `pending` facts, scope trade-offs, or user-facing interaction changes into a short numbered daytime approval digest (`state/dreaming-digest-YYYY-MM-DD.md`).
+- Append a concise 3-to-5 line `## Dreaming summary` to today's `diary/YYYY-MM-DD.md`.
+- Arm the next wakeup via `scripts/next` and exit cleanly.

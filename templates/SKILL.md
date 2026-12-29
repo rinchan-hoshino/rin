@@ -1,29 +1,33 @@
 ---
 name: example-skill
-description: Use when <the exact trigger, for example auditing weekly backups, preparing a release or reviewing expenses>.
+description: Use when <the exact trigger, for example auditing weekly backups, preparing a release, or reviewing expenses>.
 ---
 
 # Example skill
 
-> One skill, one domain, under about 300 lines.
-> Put big lookup tables in a sibling file that is read only when needed.
+> Keep the entry `SKILL.md` focused on triggers, core workflow, and critical constraints.
+> Move large lookup tables, historical archives, and low-frequency catalogs into sibling `references/*.md` files.
+
+## Reference index
+
+- Lookup table or domain catalog: `references/<topic>.md`
+- Helper script, if any: `scripts/<helper>`
 
 ## Source of truth
 
-- Main data or config: `<path/to/file>`
-- Helper script, if any: `scripts/<helper>`
+- Primary data or config: `<path/to/file>`
 
 ## Procedure
 
-1. Inspect: read the current state from the source of truth before changing anything.
-2. Do it, and check the output.
-3. Record: update `pulse.md` (advance the recurrence or close the item) and log key facts in `diary/YYYY-MM-DD.md`.
+1. Inspect: read current state from the source of truth before modifying anything.
+2. Execute: apply the change and verify with direct command output or real rendered artifacts.
+3. Record: advance the recurrence date in `pulse.md` (or remove a completed follow-up) and log key outcomes in `diary/YYYY-MM-DD.md`.
 
 ## Constraints
 
-- What must never be skipped or assumed.
-- Any confirmation needed before an external side effect.
+- Required preconditions and invariants.
+- Confirmation boundaries for irreversible or external side effects.
 
 ## Known pitfalls
 
-- Short rules about root causes, added by dreaming passes.
+- Concise root-cause lessons verified in practice.
