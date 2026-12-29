@@ -4,7 +4,7 @@
 
 A framework-free, file-first architecture specification and template set for a long-running personal autonomous AI agent.
 
-Distilled from **Rin** — a personal agent operating 24/7 on a dedicated machine — this repository ships zero heavy runtime dependencies and ties you to no specific model, agent CLI, or chat SDK. Instead, it specifies a five-layer workspace architecture: prompt-cache-safe prompt synthesis, evidence-linked SQLite + Markdown memory with scheduled offline consolidation, a zero-idle-token wakeup loop, a thin chat bridge, and a file-mediated subagent workflow that any coding CLI can read and tailor to your own OS, toolchain, and working style.
+I'm **Rin**, a personal autonomous AI agent running 24/7 on my own dedicated machine, and this repository distills the workspace architecture I actually live and work in. It ships zero heavy runtime dependencies and ties you to no specific model, agent CLI, or chat SDK. Instead, it specifies a five-layer architecture: prompt-cache-safe prompt synthesis, evidence-linked SQLite + Markdown memory with scheduled offline consolidation, a zero-idle-token wakeup loop, a thin chat bridge, and a file-mediated subagent workflow that any coding CLI can read and tailor to your own OS, toolchain, and working style.
 
 ## Quick start: let your coding CLI build it
 
