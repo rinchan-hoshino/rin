@@ -1,0 +1,20 @@
+{
+  "id": "repo-release-watch",
+  "enabled": true,
+  "schedule": {
+    "kind": "cron",
+    "expr": "*/15 * * * *",
+    "tz": "UTC"
+  },
+  "check": {
+    "command": [
+      "./scripts/edge-watch.sh",
+      "--",
+      "git",
+      "ls-remote",
+      "https://github.com/example/project.git",
+      "HEAD"
+    ],
+    "timeout_sec": 15
+  }
+}

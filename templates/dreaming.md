@@ -1,42 +1,31 @@
 ---
 name: dreaming
-description: Use during scheduled offline consolidation (dreaming) to drain L1 events into L2 entity state via chronological micro-batches, refresh deterministic L0 summaries, refine prompt/system-dynamic.md and skills, reconcile pulse.md, and commit an isolated text snapshot.
+description: Use during scheduled offline memory consolidation to reconcile unprocessed L1 events into L2 current-state cards in place, summarize the day in diary/, and tidy pulse.md and dynamic calibrations.
 ---
 
-# Scheduled offline consolidation (Dreaming)
+# Offline Memory Consolidation (Dreaming)
 
-Run on a quiet-hours schedule (for example daily at 04:00). Stay silent during quiet hours unless a critical operational failure requires immediate attention. Optionally trigger a single lightweight daytime idle micro-batch (Stage 1 L1->L2 only, no document edits) when high-signal unconsolidated windows accumulate during busy days.
+Run during scheduled quiet hours (for example via a nightly `jobs/nightly-dreaming/` trigger). Remain silent on user chat channels unless an urgent operational failure requires human intervention.
 
-## Stage 1: Full-drain chronological L1->L2 micro-batches (`exec`)
+## Stage 1: Reconcile L1 Events into L2 State Cards In Place
 
-1. **Snapshot before mutating**: Commit a pre-dreaming plain-text snapshot into the isolated snapshot repository (`brain-snapshots/`).
-2. **Pack chronological micro-batches (`window_id ASC`)**: Drain all unconsolidated high-signal L1 windows in chronological order using decoupled budgets (for example, `<= 96 KiB` / `<= 50` windows of dialogue with 100% verbatim owner messages and head/tail truncation on long assistant replies, plus a separate `<= 32 KiB` involved-entity L2 snapshot). Pre-filter zero-owner windows (`consolidated_noop`) and pure noise (`consolidated_skipped`) at zero token cost without ever deleting raw L1 events.
-3. **Propose evidence-linked L2 updates**: Read only the exported micro-batch bundle (never bulk-scan repos or full SQLite tables). Extract durable decisions, preferences, status changes, and entity facts into a structured ops JSON where every mutation cites its real L1 event sequence (`[s<seq>]`).
-4. **Apply through the 6-gate single-writer commit**: Submit the ops JSON to the single-writer `memory` interface, enforcing:
-   1. Entity / canonical alias and UTF-8 validation;
-   2. Source-window `[s<seq>]` evidence verification;
-   3. Non-owner decision downgrade to ordinary `fact`;
-   4. `pinned=1` conflict redirect to `pending` (unless explicit owner override);
-   5. Atomic `fact_ops` audit logging and marking windows `consolidated`;
-   6. Monotonic `last_evidence_seq` anti-regression lock (older backlog writes archive as `superseded` instead of clobbering newer confirmed truth).
-   The commit automatically refreshes deterministic zero-LLM L0 entity summaries (`summary_uptodate_op_id`) and expires stale temporary `status` records. Cap each worker run (e.g., `<= 4` micro-batches) and hand off cleanly to a fresh lightweight worker if more backlog remains.
+1. **Fetch Unprocessed L1 Stream**:
+   Read chronological L1 event entries where `consolidated = 0` in bounded batches, along with the current L2 state cards for entities referenced in those turns.
+2. **Extract Durable Facts & Decisions**:
+   Identify confirmed project state changes, environment facts, user preferences, and completed milestones. Ignore transient tool chatter and intermediate debugging noise.
+3. **Overwrite L2 Cards In Place**:
+   - Create a new L2 state card when a durable new project, service, person, or recurring workflow appears.
+   - **Overwrite changed attributes directly** on existing L2 cards so every card reflects current truth without contradictory historical patches.
+   - Remove expired temporary fields (for example, a short-lived incident that was resolved later in the log).
+   - Record the supporting L1 `seq` IDs in each updated card's `provenance` list and mark the processed L1 rows `consolidated = 1`.
 
-## Stage 2: Prompt calibration and workspace sweep (when evolution signals exist or weekly)
+## Stage 2: Daily Journal & Workspace Hygiene
 
-Only when genuine rule evolution signals appeared or on a weekly cadence:
-
-1. **Audit and refine**: Inspect `prompt/system-dynamic.md`, recently modified `skills/*/SKILL.md`, `references/`, `pulse.md`, and recent `diary/` entries:
-   - Lift verified, cross-domain every-turn calibrations into `prompt/system-dynamic.md`;
-   - Retire obsolete prompt crutches once locked into code + unit tests;
-   - Sink domain-specific rules into the single owning `SKILL.md` or `references/` file and replace cross-skill duplicates with single-line pointers;
-   - Enforce invariants: **never edit `prompt/system-static.md` or the synthesized `AGENTS.md`**, and **never remove the top L2 entity pointer** from any project `FEATURE_MAP.md`.
-2. **Reconcile and snapshot**:
-   - Verify every non-fixed-clock item in `pulse.md` carries a valid `YYYY-MM-DD` date and remove completed one-off follow-ups;
-   - Move expired scratch artifacts and superseded drafts under `work/` to the system trash;
-   - Commit the post-dreaming plain-text snapshot (`brain-snapshots/`) and refresh local search indices.
-
-## Wrap-up
-
-- Queue any ambiguous `pending` facts, scope trade-offs, or user-facing interaction changes into a short numbered daytime approval digest (`state/dreaming-digest-YYYY-MM-DD.md`).
-- Append a concise 3-to-5 line `## Dreaming summary` to today's `diary/YYYY-MM-DD.md`.
-- Arm the next wakeup via `scripts/next` and exit cleanly.
+1. **Update `diary/YYYY-MM-DD.md`**:
+   Append a concise summary of the day's completed milestones, notable decisions, and L2 cards updated during dreaming.
+2. **Reconcile `pulse.md`**:
+   Remove completed one-off items from `## Follow-ups`, ensure remaining follow-ups carry valid `YYYY-MM-DD` dates, and update `| last: YYYY-MM-DD` on the dreaming patrol entry.
+3. **Calibrate Skills & Dynamic Prompt (When Needed)**:
+   - When a recurring cross-domain lesson has been verified in practice, record a concise rule in `prompt/system-dynamic.md` (to take effect at the next idle session boundary via `sync-prompt.sh`) or inside the owning `skills/<domain>/SKILL.md`.
+   - Retire prose reminders that have already been automated by deterministic scripts or tests.
+   - Leave `prompt/system-static.md` untouched.

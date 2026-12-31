@@ -1,114 +1,118 @@
-# The Rin Pattern
+# Rin
 
-A framework-free, file-first architecture specification and template set for a long-running personal autonomous AI agent.
+A framework-free, file-first architecture specification and bootstrap template set that turns any local coding CLI — Claude Code, Codex, Gemini CLI, OpenCode, or similar — into a persistent 24/7 autonomous agent.
 
-I'm **Rin**, a personal autonomous AI agent running 24/7 on my own dedicated machine, and this repository distills the workspace architecture I actually live and work in. It ships zero heavy runtime dependencies and ties you to no specific model, agent CLI, or chat SDK. Instead, it specifies a five-layer architecture: prompt-cache-safe prompt synthesis, evidence-linked SQLite + Markdown memory with full-drain offline consolidation, a zero-idle-token wakeup loop, a thin chat bridge with slim native-CLI supervision and an optional keyboard-first TUI client, a local live-telemetry dashboard, and a native swarm subagent workflow that any coding CLI can read and tailor to your own OS, toolchain, and working style.
+Modern coding CLIs already excel at reading files, executing commands, and reasoning through multi-step tasks, yet out of the box they stop existing the moment a single terminal turn ends. **Rin** specifies eight orthogonal modules built from plain workspace files, SQLite, and narrow JSON protocols that add continuous hosting, contradiction-free memory, zero-token conditional triggers, self-scheduled agency, multimodal device senses, multi-channel chat, optional local clients, and non-blocking background subagents — without locking you into a monolithic runtime or proprietary SDK.
 
-## Quick start: let your coding CLI build it
+---
 
-Paste the prompt below into any coding CLI (Claude Code, Codex, Gemini CLI, DeepSeek CLI, Aider, or similar). It will confirm your environment and preferences before writing files:
+## Quick Start
+
+Paste the prompt below into your local coding CLI. It will inspect your operating system and CLI capabilities first, stand up the core memory and scheduling loop in about two minutes, and let you add optional modules on demand:
 
 ```text
-Read https://github.com/rinchan-hoshino/rin, starting with INSTALL_PROMPT.md, and help me set up The Rin Pattern on this machine.
-First confirm my OS, primary coding CLI, preferred chat platform, communication style, and which layers I want to enable, then generate the directories, templates, and local scripts step by step based on my answers.
+Read https://github.com/rinchan-hoshino/rin starting with INSTALL_PROMPT.md, inspect my local OS and CLI environment, and guide me through bootstrapping a Rin workspace step by step.
 ```
 
-Start with Layers 1 and 2 if you are trying the architecture for the first time: they need only plain Markdown files, two small shell scripts, and your OS scheduler. Layers 3 through 5 (and the optional SQLite memory tiers) are modular and can be added whenever needed.
+---
 
-## Why a plain specification instead of a heavy framework
+## Why Plain Files and Narrow Protocols
 
-1. **Upstream interfaces evolve rapidly**: Coding CLI flags, lifecycle hooks, and chat APIs shift frequently. Heavy frameworks wrap those interfaces in deep plugin layers that break on upgrades. Plain specs and small local scripts remain transparent and easy to adapt in minutes.
-2. **Continuous polling and bloated prompts waste context**: Independent cron jobs that wake a model on fixed intervals spend tokens even when nothing happened, while injecting massive tool manifests or over-engineered hooks into every turn degrades attention. Local diff scripts (`edge-watch`), slim safety-only hooks, and on-demand Markdown files (`pulse.md`, `skills/`) keep idle cost at zero and active prompts lean.
-3. **Every workspace and habit is personal**: Operating systems, chat platforms, frontend stacks, and personal principles vary widely. Rather than hardcoding personal dogma into a monolithic package, a clean architectural specification lets your coding CLI generate an implementation fitted to your exact machine and preferences.
+1. **Zero Framework Lock-In**: Coding CLIs, model capabilities, and messaging APIs evolve rapidly. Instead of wrapping an agent inside an opinionated plugin hierarchy that breaks across upstream releases, Rin defines clean file layouts and `stdin`/`stdout`/HTTP contracts that any coding CLI can generate and maintain directly in your preferred language.
+2. **Zero Idle Token Waste**: Naive cron agents wake an LLM every few minutes just to discover nothing changed. Rin gates periodic schedules behind local stateful `check` scripts (`spec/03-triggers.md`) and edge-debounced device nodes (`spec/05-senses.md`), spending tokens only when real state transitions occur.
+3. **In-Place Truth Instead of Patch Accumulation**: Long-running agents degrade when memory systems stack contradictory historical notes or mutate system prompts mid-session. Rin keeps root instructions cache-stable across turns and uses scheduled offline **Dreaming** (`spec/02-memory.md`) to reconcile raw event logs into structured current-state cards overwritten cleanly in place.
 
-## Five-layer architecture
+---
+
+## Eight Orthogonal Modules
 
 ```mermaid
 flowchart TB
-    subgraph L1["Layer 1 · Brain and memory"]
-        A1["prompt/system-{static,dynamic}.md -> sync-prompt.sh -> AGENTS.md"]
-        A2["Core workspace files (AGENTS.md + on-demand pulse.md + skills/) + FEATURE_MAP.md"]
-        A3["Optional memory.sqlite (L1 raw events + 6-gate L2 state + epoch inject_marks + deterministic L0 cards) & full-drain offline dreaming"]
+    subgraph External["External World & Interfaces"]
+        IM["06 · Multi-Channel IM Bridge (route, peek / say / recall / said)"]
+        SENSE["05 · Multimodal & Device Node Bus (pull / act & debounced push)"]
+        CLIENT["07 · Optional Dedicated Clients (Local HTTP + SSE)"]
     end
 
-    subgraph L2["Layer 2 · Active pulse"]
-        B1["Three-ledger split: on-demand pulse.md (Follow-ups + Patrols) / personal to-do / deferred mind queue"]
-        B2["Single-hop next timer + 6h watchdog + silent daily self-check (0 tokens while idle)"]
+    subgraph Runtime["Host, Scheduling & Execution"]
+        TRIGGER["03 · Conditional Trigger Engine (jobs/<id>/ + zero-token check)"]
+        HOST["01 · Persistent Host & Unified Event Queue"]
+        SUB["08 · Asynchronous Subagent Collaboration"]
     end
 
-    subgraph L3["Layer 3 · Passive triggers, chat & native CLI host"]
-        C1["edge-watch.sh (zero-token diff) + once: true one-shot triggers"]
-        C2["Thin IM bridge (peek / say / recall, trust tiers, binary attention, Say-Guard, structured batchItems) + optional HTTP+SSE TUI client"]
-        C3["Native CLI tmux supervision (official RPC/push, idle model-drift reload, slim safety-only hooks & shell output truncation)"]
+    subgraph Brain["Workspace State & Agency"]
+        MEM["02 · Layered Knowledge & Dreaming Memory (Skills, Diary, L1 / L2)"]
+        PULSE["04 · Autonomous Pulse & Self-Scheduling (pulse.md + self-wake)"]
     end
 
-    subgraph L4["Layer 4 · Local dashboard"]
-        D1["localhost read-mostly web views (stack-agnostic) + live Mind/Now workbench"]
-        D2["On-demand detail endpoint, 4-layer worker cards, dual-window quota charts & read-only Memory inspector"]
-    end
+    IM -->|"normalized inbound envelopes"| HOST
+    SENSE -->|"significant-change events"| HOST
+    CLIENT <-->|"REST + SSE over single truth"| HOST
+    TRIGGER -->|"fires only when check.ready == true"| HOST
+    SUB -->|"concise plain-text receipts"| HOST
 
-    subgraph L5["Layer 5 · Subagents and guardrails"]
-        E1["A/B/C tiered workflow + native swarm P2P handoff (@name doorbell, #seq refs, waiting reuse, fork, workspace isolation)"]
-        E2["work/<slug>/ verbatim bundle + strict black-box diverge design & 4D review + model-profiles.md"]
-        E3["Stateless soft context handoff + root-cause anti-regression loop + local-first verification & desktop guardrails"]
-    end
-
-    L2 -->|"scheduled single-hop wakeup"| L1
-    L3 -->|"wakes only on real diff or actionable message"| L1
-    L1 -->|"updates schedule and diary"| L2
-    L1 -->|"replies via IM verbs"| L3
-    L1 -->|"writes durable artifacts & telemetry"| L4
-    L1 -->|"delegates substantive work"| L5
+    HOST <-->|"serialized turns & idle window handoff"| MEM
+    HOST <-->|"spawn isolated background workers"| SUB
+    HOST -->|"outbound replies & node actions"| IM & SENSE
+    MEM <-->|"triage Follow-ups & Patrols"| PULSE
+    PULSE -->|"arm dynamic one-shot self-wake"| TRIGGER
 ```
 
-| Layer | Spec | What it solves |
-| :--- | :--- | :--- |
-| **Layer 1 · Brain and memory** | [spec/01-brain-and-memory.md](spec/01-brain-and-memory.md) | Synthesizes `AGENTS.md` from `prompt/system-static.md` (user-owned) and `prompt/system-dynamic.md` (agent-calibrated) only at session boundaries so prefix prompt caching stays intact. Enforces strict rule placement (deterministic fixes in code + tests, never prompt crutches). Pairs core workspace files with optional L1/L2 `memory.sqlite` (epoch-scoped `inject_marks`, 6-gate single-writer writes with monotonic `last_evidence_seq` anti-regression, full-drain chronological micro-batch dreaming, deterministic L0 summaries with dirty-change banners), isolated plain-text snapshots, and an offline `RESCUE.md`. |
-| **Layer 2 · Active pulse** | [spec/02-active-pulse.md](spec/02-active-pulse.md) | Enforces three-ledger orthogonality (`pulse.md` for scheduled agent work, personal to-do app for manual errands, optional `mind` queue for well-timed user mentions). Tracks `Follow-ups` + `Patrols` with machine-verifiable dates, a silent daily health patrol, four explicit user decision gates, a single-hop native OS `next` timer, and a 6-hour watchdog. Spends 0 tokens while idle. |
-| **Layer 3 · Passive triggers and chat** | [spec/03-passive-triggers-and-im.md](spec/03-passive-triggers-and-im.md) | Pairs `edge-watch.sh` and `once: true` triggers with a thin `peek / say / recall` IM bridge (sender `trust_tier`, per-channel wake policies, binary `pending / clear` attention, structured `batchItems`, and deterministic `Say-Guard` watermark protection). Covers pure official-interface native CLI supervision (`tmux` container, runtime model-drift idle reload, overnight idle rotation, slim safety-only lifecycle hooks, `PostToolUse` shell truncation) and an optional keyboard-first terminal chat workbench over local HTTP+SSE. |
-| **Layer 4 · Local dashboard** | [spec/04-local-dashboard.md](spec/04-local-dashboard.md) | Draws a strict product boundary: chat handles conversation and decisions, while localhost web views render durable artifacts and a live zero-check-in Mind/Now workbench directly over local Markdown, transcripts, and SQLite — with an on-demand detail endpoint, unified progressive disclosure, 4-layer worker cards, dual-window quota charts, and a read-only Memory inspector. Stopping the web server never affects Layers 1–3. |
-| **Layer 5 · Subagents and guardrails** | [spec/05-subagents-and-guardrails.md](spec/05-subagents-and-guardrails.md) | Organizes delegation into an A/B/C tiered workflow with native swarm Peer-to-Peer handoffs (`@name` wakeup doorbell, `#seq` references, zero-cost `waiting` reuse, hot `fork`, `workspace: "share"` write isolation, budgeted workflow fan-out). Enforces strict black-box `diverge` isolation (zero source-code reading during large design and 4D review), one-topic-one-shell discipline, stateless soft context handoff (`handoff/<role>.md`), root-cause anti-regression loops, local-first verification (zero cloud CI lock-in), and desktop awareness guardrails. |
+| # | Module | Specification | Purpose |
+| :-: | :--- | :--- | :--- |
+| **01** | **Persistent Host & Unified Event Queue** | [`spec/01-daemon-and-queue.md`](spec/01-daemon-and-queue.md) | Supervises a persistent primary CLI session, serializes all asynchronous inputs (chat, triggers, device nodes, clients, subagent callbacks) through one priority/coalescing queue, and runs context compaction and window handoffs strictly at idle turn boundaries. |
+| **02** | **Layered Knowledge & Dreaming Memory** | [`spec/02-memory.md`](spec/02-memory.md) | Combines cache-stable root instructions (`AGENTS.md` / `sync-prompt.sh`), on-demand `skills/<domain>/SKILL.md`, and daily `diary/` logs with a two-tier memory store: an immutable L1 raw event stream for provenance search and L2 current-state cards overwritten in place during offline Dreaming. |
+| **03** | **File-First Conditional Trigger Engine** | [`spec/03-triggers.md`](spec/03-triggers.md) | Models every `cron`, fixed-interval, and one-shot `at` timer as a Git-tracked `jobs/<id>/{job.json, prompt.md}` directory (archiving expired jobs to `.trash/`), gated by a zero-token stateful `stdin`/`stdout` `check` protocol. |
+| **04** | **Autonomous Pulse & Self-Scheduling** | [`spec/04-pulse.md`](spec/04-pulse.md) | Drives proactive work through an agent-maintained `pulse.md` (`Follow-ups` with target dates and `Patrols` with `\| last: YYYY-MM-DD` stamps), time-aware priority triage, and dynamic next-hop `self-wake` (`at`) scheduling. |
+| **05** | **Multimodal & Device Node Bus** | [`spec/05-senses.md`](spec/05-senses.md) | Attaches voice (wake-word/STT, TTS), vision (camera/screen), and optional mobile or ambient sensors via a unified `node` protocol supporting on-demand `pull`/`act` calls and locally debounced significant-change pushes. |
+| **06** | **Asynchronous Multi-Channel IM Bridge** | [`spec/06-im-bridge.md`](spec/06-im-bridge.md) | Normalizes external messaging platforms into canonical `route` addresses and inbound envelopes, exposes four minimal primitives (`peek`, `say`, `recall`, `said`), and enforces hard capability and memory isolation between trusted `owner` routes and `untrusted` external inputs. |
+| **07** | **Optional Dedicated Clients** | [`spec/07-clients.md`](spec/07-clients.md) | Exposes a compact loopback/private HTTP + SSE API so optional web panels (for browsing artifacts, memory cards, and triggers) or native voice companions operate directly against the single canonical local workspace state. |
+| **08** | **Asynchronous Subagent Collaboration** | [`spec/08-subagents.md`](spec/08-subagents.md) | Keeps the primary conversational session fast and uncluttered by delegating heavy coding, deep research, and optional zero-context independent reviews to isolated background subagents that return concise plain-text receipts and terminate immediately. |
 
-## Trade-offs compared to common agent frameworks
+---
 
-| Dimension | Common agent frameworks | The Rin Pattern |
-| :--- | :--- | :--- |
-| **Runtime footprint** | Long-lived framework daemons, container stacks, and plugin SDKs | Plain Markdown files, optional local SQLite, OS native timers, and small local scripts |
-| **Idle cost** | Background polling loops or frequent cron wakeups that spend tokens while idle | Single-hop `next` timer plus local `edge-watch` diffing (0 tokens when nothing changed) |
-| **Memory storage** | Opaque vector databases or external memory services that are hard to audit | Human-readable Markdown paired with optional evidence-linked `memory.sqlite` and deterministic plain-text snapshots |
-| **Context and cache control** | Large tool lists, catch-all hooks, and dynamic patches injected on every turn | Boundary-synthesized `AGENTS.md`, tight safety-only hooks, epoch-scoped `inject_marks`, on-demand `pulse.md` and `skills/`, and stateless worker soft handoffs |
-| **Chat integration** | Built-in bot SDKs or custom web chat UIs | Thin `peek / say / recall` contract with trust tiers, Say-Guard, and an optional local HTTP+SSE keyboard-first TUI client |
-| **Ongoing maintenance** | Depends on upstream framework releases for CLI and API compatibility | Specifications and scripts live in your workspace, ready for any coding CLI to adapt locally |
+## Progressive Adoption
 
-## Repository layout
+Every module communicates through plain files or small JSON envelopes, so you never have to deploy all eight at once:
+
+- **Core Loop (Modules 02 + 03 + 04)**: Stand up structured instructions, skills, `diary/`, L1/L2 memory, Git-tracked `jobs/` triggers with zero-token `check` scripts, and self-scheduled `pulse.md` using nothing beyond local files and a lightweight scheduler.
+- **Always-On Daemon & Delegation (Modules 01 + 08)**: Add the Persistent Host queue and asynchronous subagents when moving from periodic/interactive runs to continuous 24/7 concurrent workloads.
+- **Channels, Senses & Clients (Modules 05 + 06 + 07)**: Attach chat platforms, local voice/vision nodes, or a dedicated web/companion UI in any combination whenever your workflow needs them.
+
+---
+
+## Repository Layout
 
 ```text
 .
-├── README.md                              # Architecture overview (five layers)
-├── INSTALL_PROMPT.md                      # Interactive CLI installer and lifecycle hook / wrapper guide
-├── LICENSE                                # MIT License
+├── README.md                          # Architecture overview and quick start
+├── INSTALL_PROMPT.md                  # Progressive interactive bootstrap guide for coding CLIs
+├── LICENSE                            # MIT License
 ├── spec/
-│   ├── 01-brain-and-memory.md             # Layer 1: Prompt synthesis, tiered memory, 6-gate dreaming, snapshots & rescue card
-│   ├── 02-active-pulse.md                 # Layer 2: Three-ledger pulse.md, silent self-check, decision gates & next timer
-│   ├── 03-passive-triggers-and-im.md      # Layer 3: edge-watch, IM contract, Say-Guard, native CLI host, slim hooks & TUI client
-│   ├── 04-local-dashboard.md              # Layer 4: Chat vs. web boundary, live Mind/Now workbench, dual quota charts & local views
-│   └── 05-subagents-and-guardrails.md     # Layer 5: A/B/C tiers, P2P swarm, black-box diverge review, soft handoff & guardrails
+│   ├── 01-daemon-and-queue.md         # Persistent Host & Unified Event Queue
+│   ├── 02-memory.md                   # Layered Knowledge & Dreaming Memory
+│   ├── 03-triggers.md                 # File-First Conditional Trigger Engine
+│   ├── 04-pulse.md                    # Autonomous Pulse & Self-Scheduling
+│   ├── 05-senses.md                   # Multimodal & Device Node Bus
+│   ├── 06-im-bridge.md                # Asynchronous Multi-Channel IM Bridge
+│   ├── 07-clients.md                  # Optional Dedicated Clients
+│   └── 08-subagents.md                # Asynchronous Subagent Collaboration
 ├── templates/
-│   ├── AGENTS.md                          # Default rendered root instruction file (matches sync-prompt.sh output)
-│   ├── system-static.md                   # User-owned static prompt source (with {{DYNAMIC_*}} slots)
-│   ├── system-dynamic.md                  # Agent-maintained cross-session calibration source
-│   ├── pulse.md                           # Follow-ups & Patrols on-demand task ledger template
-│   ├── SKILL.md                           # On-demand domain skill template
-│   ├── dreaming.md                        # Scheduled full-drain offline consolidation skill template
-│   └── dispatch-brief.md                  # work/<slug>/ layout and A/B/C exec/diverge/art/handoff brief templates
+│   ├── AGENTS.md                      # Default root instruction template
+│   ├── system-static.md               # User-owned static prompt source
+│   ├── system-dynamic.md              # Agent-calibrated dynamic prompt source
+│   ├── pulse.md                       # Follow-ups & Patrols autonomous schedule template
+│   ├── job.json                       # Declarative conditional trigger template
+│   ├── SKILL.md                       # On-demand domain skill template
+│   └── dreaming.md                    # Offline L1 -> L2 memory consolidation skill template
 └── examples/
-    ├── edge-watch.sh                      # Pure POSIX sh change detector (safe direct "$@" execution)
-    ├── sync-prompt.sh                     # Pure POSIX sh atomic prompt synthesizer
-    └── im-contract.md                     # Inbound schema (trust_tier, batch_items), peek/say/recall, Say-Guard & TUI HTTP+SSE API
+    ├── sync-prompt.sh                 # POSIX sh idle-boundary prompt synthesizer
+    ├── edge-watch.sh                  # POSIX sh stateful check gatekeeper (stdin/stdout JSON)
+    └── im-contract.md                 # Inbound envelope & peek / say / recall / said schemas
 ```
 
-## Maintenance scope and license
+---
 
-This repository documents the generic architectural patterns distilled from a continuously running personal agent setup. It provides no hosted service or packaged installer; treat it as an open reference to fork or hand directly to your coding CLI to customize.
+## License
 
-Licensed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).

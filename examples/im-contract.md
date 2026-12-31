@@ -1,43 +1,52 @@
-# Chat bridge contract
+# Multi-Channel IM Bridge Contract
 
-The interface between any chat platform (Telegram, Discord, Slack, Lark, and similar), the agent, and an optional local terminal TUI client in Layer 3.
+Reference data schemas and tool signatures for [`spec/06-im-bridge.md`](../spec/06-im-bridge.md).
 
 ---
 
-## 1. Inbound event envelope (JSON Schema)
+## 1. Canonical `route` Format
 
-Every inbound message or coalesced burst that passes the bridge's local filter is normalized into this JSON envelope before entering the agent queue:
+Every messaging destination across connected chat platforms uses a single deterministic address string:
+
+```text
+<platform>:<scope>:<channel_id>[:<thread_id>]
+```
+
+- `platform`: Lowercase adapter identifier (`telegram`, `slack`, `discord`, `lark`, `matrix`, `whatsapp`).
+- `scope`: `"dm"` (1:1 private conversation) or `"group"` (multi-participant room, channel, or thread).
+- `channel_id`: Platform-native conversation or room ID.
+- `thread_id`: Optional sub-thread or topic ID within a channel.
+
+---
+
+## 2. Inbound Event Envelope (JSON Schema)
+
+Messages that satisfy a route's wake policy are normalized into this envelope and pushed into the Unified Event Queue (`spec/01-daemon-and-queue.md`) with `source: "im"` and `priority: 10`:
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "InboundIMEvent",
+  "title": "InboundIMEnvelope",
   "type": "object",
-  "required": [
-    "event_id",
-    "timestamp",
-    "platform",
-    "scope",
-    "channel_id",
-    "sender",
-    "message"
-  ],
+  "required": ["id", "ts", "route", "platform", "scope", "sender", "message"],
   "properties": {
-    "event_id": { "type": "string" },
-    "timestamp": { "type": "string", "format": "date-time" },
-    "platform": { "type": "string", "examples": ["telegram", "discord", "slack", "lark"] },
+    "id": { "type": "string" },
+    "ts": { "type": "string", "format": "date-time" },
+    "route": { "type": "string" },
+    "platform": { "type": "string" },
     "scope": { "type": "string", "enum": ["dm", "group"] },
-    "channel_id": { "type": "string" },
     "channel_name": { "type": "string" },
-    "attention_state": { "type": "string", "enum": ["pending", "clear"] },
-    "wake_reason": { "type": "string", "enum": ["dm", "mention", "reply", "name", "command", "gate"] },
+    "wake_reason": {
+      "type": "string",
+      "enum": ["dm", "mention", "reply", "command"]
+    },
     "sender": {
       "type": "object",
-      "required": ["id", "display_name", "trust_tier"],
+      "required": ["id", "name", "trust"],
       "properties": {
         "id": { "type": "string" },
-        "display_name": { "type": "string" },
-        "trust_tier": { "type": "string", "enum": ["owner", "trusted", "member"] }
+        "name": { "type": "string" },
+        "trust": { "type": "string", "enum": ["owner", "trusted", "untrusted"] }
       }
     },
     "message": {
@@ -46,30 +55,36 @@ Every inbound message or coalesced burst that passes the bridge's local filter i
       "properties": {
         "id": { "type": "string" },
         "text": { "type": "string" },
-        "reply_to_id": { "type": ["string", "null"] },
+        "reply_to": { "type": ["string", "null"] },
+        "reactions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "attachments": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["type", "local_path"],
+            "required": ["kind", "path"],
             "properties": {
-              "type": { "type": "string", "enum": ["image", "audio", "file"] },
-              "local_path": { "type": "string" },
-              "mime_type": { "type": "string" }
+              "kind": { "type": "string", "enum": ["image", "audio", "video", "file"] },
+              "path": { "type": "string" },
+              "mime_type": { "type": "string" },
+              "name": { "type": "string" }
             }
           }
         }
       }
     },
-    "batch_items": {
+    "messages": {
       "type": "array",
-      "description": "Optional structured list when rapid consecutive messages are coalesced into one turn.",
+      "description": "Optional chronological list when rapid consecutive messages on the same route are coalesced before turn dispatch.",
       "items": {
         "type": "object",
-        "required": ["id", "timestamp", "sender_name", "text"],
+        "required": ["id", "ts", "sender_id", "sender_name", "text"],
         "properties": {
           "id": { "type": "string" },
-          "timestamp": { "type": "string", "format": "date-time" },
+          "ts": { "type": "string", "format": "date-time" },
+          "sender_id": { "type": "string" },
           "sender_name": { "type": "string" },
           "text": { "type": "string" },
           "attachments": { "type": "array", "items": { "type": "string" } }
@@ -80,33 +95,27 @@ Every inbound message or coalesced burst that passes the bridge's local filter i
 }
 ```
 
-### Trust tier semantics
-
-- `owner`: direct primary user. Full authorized tool scope subject to confirmation boundaries.
-- `trusted`: explicitly allowlisted collaborators or family members in designated channels. Can trigger configured shared workflows without exposing private owner data.
-- `member`: ordinary group participants. Treated as untrusted external input — restricted to read-only replies and public information queries, never permitted to trigger configuration changes, service restarts, or privileged writes.
-
-### Example payload
+### Example Inbound Payload
 
 ```json
 {
-  "event_id": "evt_20260415_091204_a1b2",
-  "timestamp": "2026-04-15T09:12:04Z",
+  "id": "im_20260501_091204_a1b2",
+  "ts": "2026-05-01T09:12:04Z",
+  "route": "telegram:dm:104928",
   "platform": "telegram",
   "scope": "dm",
-  "channel_id": "chat_owner_dm",
   "channel_name": "Direct Message",
-  "attention_state": "pending",
   "wake_reason": "dm",
   "sender": {
-    "id": "usr_owner",
-    "display_name": "Alex",
-    "trust_tier": "owner"
+    "id": "104928",
+    "name": "Alex",
+    "trust": "owner"
   },
   "message": {
     "id": "msg_9842",
     "text": "Can you check whether the staging backup finished?",
-    "reply_to_id": null,
+    "reply_to": null,
+    "reactions": [],
     "attachments": []
   }
 }
@@ -114,104 +123,133 @@ Every inbound message or coalesced burst that passes the bridge's local filter i
 
 ---
 
-## 2. Outbound and inspection verbs (`peek / say / recall`)
+## 3. Outbound & Inspection Primitives (`peek`, `say`, `recall`, `said`)
 
-The agent interacts with chat through three minimal commands (exposed as CLI scripts or slim MCP tools):
+The agent interacts with every connected chat platform through four uniform primitives (exposed via local CLI binaries or MCP tools).
 
-### `peek`
-Read recent messages from a channel to refresh context and advance the local Say-Guard watermark before replying.
+### `peek` — Read Channel Context
 
-```text
-Input:
-  channel_id   (string, required)
-  limit        (integer, optional, default: 15, max: 50)
+Fetch recent messages from `route` (including non-waking background discussion in group channels).
 
-Output (JSON):
-  {
-    "channel_id": "chat_owner_dm",
-    "scope": "dm",
-    "watermark_id": "msg_9842",
-    "messages": [
-      { "id": "msg_9841", "sender": "assistant", "timestamp": "...", "text": "..." },
-      { "id": "msg_9842", "sender": "Alex", "timestamp": "...", "text": "..." }
-    ]
-  }
+Request:
+```json
+{
+  "route": "slack:group:C0492A8F",
+  "limit": 20,
+  "before": null
+}
 ```
 
-### `say`
-Send a message (or a multi-part sequence) to a channel with monotonic Say-Guard watermark protection.
-
-```text
-Input:
-  channel_id      (string, required)
-  text            (string, required)
-  reply_to_id     (string, optional)
-  attachments     (array of local file paths, optional)
-  auto_flag       (boolean, optional, default: true; set false for silent routine broadcasts)
-  guard_watermark (string, optional; latest inbound message id observed before generating this reply)
-  force           (boolean, optional, default: false; explicitly bypass Say-Guard when intentional)
-
-Output (JSON):
-  {
-    "ok": true,
-    "message_id": "msg_9843",
-    "channel_id": "chat_owner_dm",
-    "scope": "dm",
-    "aborted_by_new_inbound": false
-  }
-
-Guardrails:
-  1. Privacy: If scope == "group", the bridge logs the outbound send under group audit
-     and enforces any configured sensitive-pattern blocker before transmitting.
-  2. Pre-speech Say-Guard: The bridge tracks a monotonic per-route seen watermark updated
-     on inbound push delivery, peek, allowed sends, and blocked attempts (with cold-start
-     baseline initialization). Immediately before transmitting a reply (pure pre-speech
-     guard, without mid-bubble interruption once delivery starts), the bridge checks for
-     newer actionable inbound messages in channel_id. If a newer message arrived, the send
-     aborts pre-flight with aborted_by_new_inbound: true and echoes the unseen messages so
-     the agent can realign.
+Response:
+```json
+{
+  "route": "slack:group:C0492A8F",
+  "scope": "group",
+  "messages": [
+    {
+      "id": "1714554601.001200",
+      "ts": "2026-05-01T09:10:01Z",
+      "sender": { "id": "U0291", "name": "Sam", "trust": "trusted" },
+      "text": "Rolling out release v1.8.2 to staging now.",
+      "reply_to": null,
+      "reactions": ["🚀"],
+      "attachments": []
+    }
+  ]
+}
 ```
 
-### `recall`
-Delete or unsend a previously sent message (for example, to correct a typo or accidental send).
+### `say` — Send Messages, Attachments, Quotes, or Reactions
 
-```text
-Input:
-  channel_id   (string, required)
-  message_id   (string, required)
+Send a single bubble, a multi-bubble sequence, local file attachments, a quoted reply, or an emoji reaction on `route`.
 
-Output (JSON):
-  {
-    "ok": true,
-    "recalled_id": "msg_9843"
+Request:
+```json
+{
+  "route": "telegram:dm:104928",
+  "messages": [
+    "Staging backup completed at 09:04 UTC (snapshot `snap_20260501_0904`, 1.4 GB).",
+    "Attached the verification checksum report below."
+  ],
+  "reply_to": "msg_9842",
+  "attachments": [
+    "/tmp/reports/backup-verify-20260501.txt"
+  ],
+  "reaction": {
+    "message_id": "msg_9842",
+    "emoji": "✅"
   }
+}
+```
+
+(`text` may be passed as a shorthand string in place of a single-element `messages` array; `reaction` may also be sent standalone without text bubbles.)
+
+Response:
+```json
+{
+  "ok": true,
+  "route": "telegram:dm:104928",
+  "message_ids": ["msg_9843", "msg_9844"]
+}
+```
+
+### `recall` — Retract a Sent Message
+
+Unsend or delete a message previously delivered by the agent on platforms that support message retraction.
+
+Request:
+```json
+{
+  "route": "telegram:dm:104928",
+  "message_id": "msg_9844"
+}
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "route": "telegram:dm:104928",
+  "recalled_id": "msg_9844"
+}
+```
+
+### `said` — Query Sent Message History
+
+Inspect the bridge's durable outbound ledger to confirm prior notifications, look up `message_id`s for `recall` or follow-up threading, and prevent duplicate alerts across session rotations.
+
+Request:
+```json
+{
+  "route": "telegram:dm:104928",
+  "limit": 10,
+  "query": "backup"
+}
+```
+
+Response:
+```json
+{
+  "items": [
+    {
+      "message_id": "msg_9843",
+      "ts": "2026-05-01T09:12:19Z",
+      "route": "telegram:dm:104928",
+      "reply_to": "msg_9842",
+      "text": "Staging backup completed at 09:04 UTC (snapshot `snap_20260501_0904`, 1.4 GB).",
+      "attachments": [],
+      "recalled": false
+    }
+  ]
+}
 ```
 
 ---
 
-## 3. Binary channel attention state
+## 4. Trust & Privacy Boundary Rules
 
-The bridge tracks a binary attention state (`pending` vs. `clear`) per channel so routine acknowledgments consume zero tokens and platforms with channel-rename rate limits can coalesce rapid state flips locally.
-
-| Current state | Trigger event | Next state | Wakes agent? |
+| Sender / Route Trust | Private Memory & `diary/` | Workspace Write & Shell Tools | Outbound `say` Scope |
 | :--- | :--- | :--- | :--- |
-| `clear` | Actionable message matching channel wake policy | `pending` (`🔴`) | **Yes** |
-| `clear` | Agent proactive post with `auto_flag: true` | `pending` (`🔴`) | No |
-| `clear` | Pure ack reaction (`✅`, `👍`) or silent broadcast (`auto_flag: false`) | `clear` | **No (0 tokens)** |
-| `pending` (`🔴`) | User replies in channel or posts configured clear marker (`✅`) | `clear` | Only if reply is actionable |
-| `pending` (`🔴`) | Pure ack reaction (`✅`, `👍`) | `clear` | **No (0 tokens)** |
-| `clear` | Explicit attention marker (`🔴`) from owner | `pending` (`🔴`) | **No (0 tokens)** |
-
----
-
-## 4. Optional local HTTP+SSE API for a keyboard-first TUI client
-
-To drive a lightweight terminal chat workbench (Layer 3) without duplicating chat history or embedding platform SDKs in the client, expose five loopback-only (`127.0.0.1`, token-authenticated) endpoints on the bridge:
-
-| Endpoint | Purpose |
-| :--- | :--- |
-| `GET /api/tui/channels` | Return grouped channels (`dm` / workspace categories / `group`), unread counts, latest preview, and binary `flag` (`red` / `none` / `null` when unsupported). |
-| `GET /api/tui/messages?route=...&before=...` | Paginated chronological history with hydrated quote previews, resolved `@mention` maps, and normalized media metadata (zero auto-download on scroll; fetch media on demand). |
-| `POST /api/tui/send` | Send text, optional `reply_to`, local `files`, or base64 `uploads` (magic-byte validated) with idempotent `client_msg_id` deduplication. |
-| `POST /api/tui/flag` | Toggle binary `red` / `none` attention state on supported routes (using local-only SQLite flags for DMs without triggering external platform renames). |
-| `GET /api/tui/events` | Server-Sent Events (SSE) stream pushing live inbound/outbound messages, flag flips, and `channels_changed` updates. |
+| `owner` | Full read/write access | Enabled (with confirmation for high-impact external side effects) | Any configured route |
+| `trusted` | Excluded (shared project context only) | Scoped to allowlisted shared workflows for that route | Originating route only |
+| `untrusted` | Physically blocked at host/reader layer | Disabled (read-only public Q&A sandbox) | Originating route only |

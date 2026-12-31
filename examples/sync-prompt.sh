@@ -1,9 +1,9 @@
 #!/bin/sh
-# sync-prompt.sh: synthesize prompt/system-static.md and prompt/system-dynamic.md
-# into the root AGENTS.md atomically and idempotently. Plain POSIX sh.
+# sync-prompt.sh: atomically synthesize prompt/system-static.md and
+# prompt/system-dynamic.md into the root AGENTS.md file. Plain POSIX sh.
 #
-# Run ONLY at new session start or idle session-rotation/compaction boundaries
-# (with zero active workers) so prefix prompt caching remains intact during turns.
+# Run at session start or idle window rotation boundaries so the system prompt
+# prefix stays byte-identical across active turns.
 #
 # Usage: sync-prompt.sh [--static PATH] [--dynamic PATH] [--output PATH]
 

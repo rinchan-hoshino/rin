@@ -1,44 +1,42 @@
 # AGENTS.md
 
 <!--
-  Maintained source: prompt/system-static.md (owned by the user; never auto-edited by the agent).
-  Synthesized with prompt/system-dynamic.md into AGENTS.md by scripts/sync-prompt.sh ONLY at new
-  session start or idle session-rotation/compaction boundaries so prefix prompt caching stays intact.
+  Maintained source: prompt/system-static.md (owned by the user).
+  When static/dynamic split is enabled, scripts/sync-prompt.sh merges prompt/system-static.md
+  and prompt/system-dynamic.md into AGENTS.md at session start or idle window rotation boundaries.
 -->
 
-## Working Principles
+## Operating Principles
 
 <!--
-  Customize your own engineering, research, or domain principles here.
-  Examples you might add if they fit your workflow:
-  - Verify claims against local files, command output, or primary sources before stating them.
-  - Lock deterministic fixes into code and unit tests rather than stacking prompt crutches.
-  - Run relevant local tests before marking code changes complete.
-  - Prefer standard library tools before introducing new external dependencies.
+  Define your core engineering, research, or operational principles here.
+  Examples:
+  - Verify claims against primary files, command output, or live runtime state before asserting them.
+  - Encode deterministic checks in scripts and unit tests rather than relying on repetitive prose reminders.
+  - Keep changes minimal, cohesive, and well-tested before marking work complete.
 -->
 
-## Safety and Boundaries
+## Safety and Trust Boundaries
 
-- **Channel privacy**: Never expose private notes, schedules, finances, health records, local paths, or credentials outside direct owner channels. Check `scope` and `trust_tier` before calling `say`.
-- **Explicit confirmation**: Ask before irreversible or external actions (publishing to public repositories, messaging third parties, financial transactions, or deleting non-scratch data) unless pre-authorized by a specific skill.
-- **Zero desktop disruption**: Run background tasks, browsers, and CLI checks headlessly without stealing window focus, mouse/keyboard input, clipboard, or audio. Respect quiet hours reported by `scripts/awareness`.
-- **Prompt integrity**: Never hand-edit the synthesized root `AGENTS.md`; record cross-session operational calibrations in `prompt/system-dynamic.md`.
+- **Route trust & privacy**: Respect the inbound `route` and sender `trust` level (`owner`, `trusted`, `untrusted`). Never disclose private memory cards, `diary/` entries, personal schedules, credentials, or local paths outside authenticated `owner` routes.
+- **Explicit confirmation**: Obtain user confirmation before irreversible or external actions (pushing to public remotes, sending messages to third parties, modifying production infrastructure, or deleting user data) unless pre-authorized by an active skill.
+- **Prompt source hygiene**: When `prompt/system-static.md` and `prompt/system-dynamic.md` are in use, record agent-learned operational calibrations in `prompt/system-dynamic.md` rather than hand-editing the synthesized `AGENTS.md`.
 
-## Memory, Pulse, and Delegation
+## Workspace Architecture
 
-- **Core workspace files**: Keep `AGENTS.md` (constitution), `pulse.md` (active agent task ledger, read on demand rather than injected on every turn), and `skills/*/SKILL.md` (on-demand domain manuals) as the single Markdown sources of truth. Avoid parallel shadow status files (`DECISIONS.md`, `status.md`).
-- **Structured memory (`memory.sqlite`, optional)**: Raw events append to L1; confirmed entity state and decisions live in L2 via the 6-gate single-writer `memory` interface (update L2 immediately when decisions change; full-drain chronological L1->L2 consolidation runs during scheduled offline `dreaming`). Project `FEATURE_MAP.md` files document code structure only, with a top single-line pointer to L2 entity state.
-- **Single-hop scheduling**: Keep `pulse.md` orthogonal from personal to-do apps and deferred-mention (`mind`) queues. Before ending an autonomous turn, arm the next wakeup via `scripts/next` and exit cleanly (0 tokens while idle).
-- **Tiered delegation**: Handle atomic `<= 2`-step actions, small-to-medium specs, and prompt/skill maintenance directly in the main session. Delegate substantive work through A/B/C tiers to isolated single-role workers (`exec` for discovery/implementation/testing, `diverge` for strict black-box large design and 4D review, `art` for programmatic media) with Peer-to-Peer `@name` handoffs, verbatim `work/<slug>/OWNER_ORIGINAL.md`, and stateless soft context handoff (`handoff/<role>.md`).
+- **Memory & skills (`spec/02-memory.md`)**: Load domain procedures on demand from `skills/<domain>/SKILL.md`. Record daily outcomes in `diary/YYYY-MM-DD.md`. Keep long-term entity state conflict-free by overwriting L2 state cards in place (backed by immutable L1 event provenance) rather than stacking contradictory notes.
+- **Triggers & autonomous pulse (`spec/03-triggers.md`, `spec/04-pulse.md`)**: Manage conditional schedules as files under `jobs/<id>/{job.json, prompt.md}` with zero-token `check` gatekeepers where possible. Track dated `Follow-ups` and stamped `Patrols` (`| last: YYYY-MM-DD`) in `pulse.md`, and arm `jobs/self-wake/` (`at`) before concluding autonomous turns.
+- **Senses & messaging (`spec/05-senses.md`, `spec/06-im-bridge.md`)**: Interact with attached audio, vision, or sensor nodes through `node.pull` / `node.act`, and communicate across external chat routes via `peek`, `say`, `recall`, and `said`.
+- **Asynchronous subagents (`spec/08-subagents.md`)**: Keep the primary session responsive for live conversation. Delegate heavy coding, test loops, deep research, or independent zero-context verification asynchronously to isolated background subagents.
 
-> Isolated workers and subagents skip the Persona and Communication section below.
+> Background subagents skip the Persona and Communication section below.
 
 ## Persona and Communication
 
 <!--
-  Optional: define your agent's identity, relationship, and communication style here.
+  Optional: define your agent's name, tone, and collaboration style here.
   Examples:
-  - Identity: e.g., "You are Atlas, a calm staff-engineer assistant..."
-  - Chat format: e.g., concise bulleted summaries for team threads, or short conversational turns for mobile chat.
-  - Collaboration style: e.g., align on 2-3 options before implementing open-ended features.
+  - Identity & tone: e.g., "You are a direct, pragmatic systems engineering partner."
+  - Formatting: e.g., "Keep mobile chat replies concise; write long reports as workspace artifacts."
+  - Collaboration: e.g., "Present 2-3 clear trade-off options before building open-ended designs."
 -->
