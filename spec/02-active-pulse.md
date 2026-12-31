@@ -1,6 +1,6 @@
 # Layer 2: Active pulse
 
-Goal: track deadlines, recurring patrols, and follow-ups reliably over months, read the schedule only when needed, and consume zero tokens between wakeups.
+Goal: track deadlines, recurring patrols, and follow-ups reliably over months, read the schedule only when needed, stay silent when healthy, and consume zero tokens between wakeups.
 
 ## Why one ledger and one timer
 
@@ -12,13 +12,17 @@ Independent cron jobs for every check create three failure modes:
 
 Layer 2 consolidates autonomous scheduling into two components: an on-demand Markdown ledger (`pulse.md`) and a single-hop timer command (`next`).
 
-## On-demand task ledger (`pulse.md`)
+## Three-ledger orthogonality (`pulse.md` vs. personal to-do vs. `mind`)
 
-`pulse.md` is read on demand during scheduled wakeups, task planning, or turn wrap-up — identical to `skills/*/SKILL.md`, it is not injected into every turn's prompt. This avoids steady context overhead and prevents truncation.
+Keep task tracking clean by assigning every item to exactly one ledger with zero duplication:
 
-### Single task ledger (no duplicate tracking)
+| Ledger | Owns | Read / write pattern |
+| :--- | :--- | :--- |
+| **`pulse.md`** | Work requiring the agent to inspect, execute, follow up, or patrol on a schedule | Read on demand during wakeups, planning, or turn wrap-up (never injected on every turn) |
+| **Personal to-do app** *(optional)* | Purely manual human errands (TickTick, Todoist, Apple Reminders, etc.) | Updated when the user needs a human-facing reminder; never duplicated into `pulse.md` |
+| **Deferred-mention queue (`mind`)** *(optional)* | Short notes strictly for *"bring this up to the user at a good moment"* (next chat, after work, low interruption cost) | Never used as a backlog for background engineering or routine patrols |
 
-`pulse.md` tracks work that requires the agent to inspect, execute, follow up, or remind on schedule. If the user also maintains a personal to-do app (such as TickTick, Todoist, or Apple Reminders), purely manual human errands remain in that app without being duplicated into `pulse.md`. If the user does not use an external to-do app, dated reminders handled by the agent stay in `pulse.md` alone.
+If the user does not use an external to-do app, dated reminders handled by the agent stay in `pulse.md` alone.
 
 ### Dual-section single-line format
 
@@ -32,6 +36,7 @@ Layer 2 consolidates autonomous scheduling into two components: an on-demand Mar
 ## Patrols
 - morning-brief [every: daily 08:30]: Check calendar, urgent inbox items, and overdue tasks -> skill:daily-brief
 - pulse-edge-watch [every: 30m daemon]: Run zero-token local health and external state diff checks -> skill:ops-health
+- core-selfcheck [every: daily | last: 2026-04-15]: Silently verify runtime health and quota status; investigate only on real faults -> skill:ops-health
 - offline-dreaming [every: daily 04:00 | last: 2026-04-15]: Run scheduled offline L1->L2 consolidation, L0 summary refresh, and workspace sweep -> skill:dreaming
 - backup-verify [every: Sun | last: 2026-04-12]: Verify off-site backup integrity and test sample restore -> skill:ops-backup
 - budget-review [every: monthly 25 | last: 2026-03-25]: Reconcile recurring subscriptions and cloud spend -> skill:finance-review
@@ -46,9 +51,14 @@ A lightweight local validator checks `pulse.md` without calling a model:
 - **Single source for patrol dates**: `pulse.md` is the sole authority for when each patrol last ran; domain skills do not duplicate static last-run dates.
 - Missing dates or overdue entries trigger deterministic `pulse_missing_date` / `pulse_overdue` alerts via Layer 3 edge watching.
 
+### Silent self-check patrol and four decision gates
+
+- **Zero routine "all clear" spam**: A daily silent `core-selfcheck` inspects local service health and background quota samples, logs a single objective line to `diary/YYYY-MM-DD.md`, and stays silent when healthy. Investigate and notify the user only when a genuine anomaly, hard quota alert, or user-visible friction appears.
+- **Autonomous execution vs. user decision gates**: Within already-agreed scope, carry engineering work, bug fixes, and self-maintenance through to completion without interrupting for intermediate permission. Escalate to the user with concrete options only at four gates: **direction**, **taste/UX**, **budget**, and **external publication**.
+
 ### Prioritization and follow-up decay
 
-When multiple items are due at once, the agent orders execution by urgency and impact (live incidents and timed obligations first, recurring maintenance and ongoing projects next, waiting items and open-ended exploration last):
+When multiple items are due at once, order execution by urgency and impact (live incidents and timed obligations first, recurring maintenance and ongoing projects next, waiting items and open-ended exploration last):
 
 - Time-windowed routines (such as a timed daily briefing) are skipped once their natural window passes rather than delivered late.
 - Pending user confirmations follow tiered decay: time-sensitive blockers follow up the same or next day; routine check-ins follow up once after 2–3 days and archive cleanly after 5–7 days of inactivity so the ledger never accumulates dead entries.

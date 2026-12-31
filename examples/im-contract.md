@@ -1,12 +1,12 @@
 # Chat bridge contract
 
-The interface between any chat platform (Telegram, Discord, Slack, Lark, and similar) and the agent in Layer 3.
+The interface between any chat platform (Telegram, Discord, Slack, Lark, and similar), the agent, and an optional local terminal TUI client in Layer 3.
 
 ---
 
 ## 1. Inbound event envelope (JSON Schema)
 
-Every inbound message or reaction that passes the bridge's local filter is normalized into this JSON envelope before entering the agent queue:
+Every inbound message or coalesced burst that passes the bridge's local filter is normalized into this JSON envelope before entering the agent queue:
 
 ```json
 {
@@ -30,7 +30,7 @@ Every inbound message or reaction that passes the bridge's local filter is norma
     "channel_id": { "type": "string" },
     "channel_name": { "type": "string" },
     "attention_state": { "type": "string", "enum": ["pending", "clear"] },
-    "wake_reason": { "type": "string", "enum": ["dm", "mention", "reply", "name", "command"] },
+    "wake_reason": { "type": "string", "enum": ["dm", "mention", "reply", "name", "command", "gate"] },
     "sender": {
       "type": "object",
       "required": ["id", "display_name", "trust_tier"],
@@ -58,6 +58,21 @@ Every inbound message or reaction that passes the bridge's local filter is norma
               "mime_type": { "type": "string" }
             }
           }
+        }
+      }
+    },
+    "batch_items": {
+      "type": "array",
+      "description": "Optional structured list when rapid consecutive messages are coalesced into one turn.",
+      "items": {
+        "type": "object",
+        "required": ["id", "timestamp", "sender_name", "text"],
+        "properties": {
+          "id": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "sender_name": { "type": "string" },
+          "text": { "type": "string" },
+          "attachments": { "type": "array", "items": { "type": "string" } }
         }
       }
     }
@@ -101,10 +116,10 @@ Every inbound message or reaction that passes the bridge's local filter is norma
 
 ## 2. Outbound and inspection verbs (`peek / say / recall`)
 
-The agent interacts with chat through three minimal commands (exposed as CLI scripts or MCP tools):
+The agent interacts with chat through three minimal commands (exposed as CLI scripts or slim MCP tools):
 
 ### `peek`
-Read recent messages from a channel to refresh context before replying.
+Read recent messages from a channel to refresh context and advance the local Say-Guard watermark before replying.
 
 ```text
 Input:
@@ -124,7 +139,7 @@ Output (JSON):
 ```
 
 ### `say`
-Send a message (or a multi-part sequence) to a channel with optional Say-Guard watermark protection.
+Send a message (or a multi-part sequence) to a channel with monotonic Say-Guard watermark protection.
 
 ```text
 Input:
@@ -134,6 +149,7 @@ Input:
   attachments     (array of local file paths, optional)
   auto_flag       (boolean, optional, default: true; set false for silent routine broadcasts)
   guard_watermark (string, optional; latest inbound message id observed before generating this reply)
+  force           (boolean, optional, default: false; explicitly bypass Say-Guard when intentional)
 
 Output (JSON):
   {
@@ -147,10 +163,13 @@ Output (JSON):
 Guardrails:
   1. Privacy: If scope == "group", the bridge logs the outbound send under group audit
      and enforces any configured sensitive-pattern blocker before transmitting.
-  2. Say-Guard: When sending multi-part messages or when guard_watermark is provided,
-     the bridge checks for newer inbound user messages in channel_id before each part.
-     If a newer message arrived, remaining unsent parts are aborted immediately and
-     returned with aborted_by_new_inbound: true so the agent can re-read and realign.
+  2. Pre-speech Say-Guard: The bridge tracks a monotonic per-route seen watermark updated
+     on inbound push delivery, peek, allowed sends, and blocked attempts (with cold-start
+     baseline initialization). Immediately before transmitting a reply (pure pre-speech
+     guard, without mid-bubble interruption once delivery starts), the bridge checks for
+     newer actionable inbound messages in channel_id. If a newer message arrived, the send
+     aborts pre-flight with aborted_by_new_inbound: true and echoes the unseen messages so
+     the agent can realign.
 ```
 
 ### `recall`
@@ -182,3 +201,17 @@ The bridge tracks a binary attention state (`pending` vs. `clear`) per channel s
 | `pending` (`🔴`) | User replies in channel or posts configured clear marker (`✅`) | `clear` | Only if reply is actionable |
 | `pending` (`🔴`) | Pure ack reaction (`✅`, `👍`) | `clear` | **No (0 tokens)** |
 | `clear` | Explicit attention marker (`🔴`) from owner | `pending` (`🔴`) | **No (0 tokens)** |
+
+---
+
+## 4. Optional local HTTP+SSE API for a keyboard-first TUI client
+
+To drive a lightweight terminal chat workbench (Layer 3) without duplicating chat history or embedding platform SDKs in the client, expose five loopback-only (`127.0.0.1`, token-authenticated) endpoints on the bridge:
+
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /api/tui/channels` | Return grouped channels (`dm` / workspace categories / `group`), unread counts, latest preview, and binary `flag` (`red` / `none` / `null` when unsupported). |
+| `GET /api/tui/messages?route=...&before=...` | Paginated chronological history with hydrated quote previews, resolved `@mention` maps, and normalized media metadata (zero auto-download on scroll; fetch media on demand). |
+| `POST /api/tui/send` | Send text, optional `reply_to`, local `files`, or base64 `uploads` (magic-byte validated) with idempotent `client_msg_id` deduplication. |
+| `POST /api/tui/flag` | Toggle binary `red` / `none` attention state on supported routes (using local-only SQLite flags for DMs without triggering external platform renames). |
+| `GET /api/tui/events` | Server-Sent Events (SSE) stream pushing live inbound/outbound messages, flag flips, and `channels_changed` updates. |

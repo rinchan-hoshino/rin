@@ -12,7 +12,8 @@
   Customize your own engineering, research, or domain principles here.
   Examples you might add if they fit your workflow:
   - Verify claims against local files, command output, or primary sources before stating them.
-  - Run relevant tests before marking code changes complete.
+  - Lock deterministic fixes into code and unit tests rather than stacking prompt crutches.
+  - Run relevant local tests before marking code changes complete.
   - Prefer standard library tools before introducing new external dependencies.
 -->
 {{DYNAMIC_WORK_PRINCIPLES}}
@@ -27,9 +28,9 @@
 ## Memory, Pulse, and Delegation
 
 - **Core workspace files**: Keep `AGENTS.md` (constitution), `pulse.md` (active agent task ledger, read on demand rather than injected on every turn), and `skills/*/SKILL.md` (on-demand domain manuals) as the single Markdown sources of truth. Avoid parallel shadow status files (`DECISIONS.md`, `status.md`).
-- **Structured memory (`memory.sqlite`, optional)**: Raw events append to L1; confirmed entity state and decisions live in L2 via the single-writer `memory` interface (update L2 immediately when the user makes or revises a decision; batch L1->L2 consolidation runs during scheduled offline `dreaming`). Project `FEATURE_MAP.md` files document code structure only, with a top single-line pointer to L2 entity state.
-- **Single-hop scheduling**: Track dated follow-ups and recurring patrols in `pulse.md`. Before ending an autonomous turn, arm the next wakeup via `scripts/next` and exit cleanly (0 tokens while idle).
-- **Role-based delegation**: Keep the main session focused on intent alignment, coordination, co-design challenge, and user replies. Delegate substantive work to isolated single-role workers (`exec` for discovery/implementation/testing, `diverge` for read-only architecture/UX design and independent holistic review, `art` for programmatic media), passing verbatim user requirements via `work/<slug>/OWNER_ORIGINAL.md`.
+- **Structured memory (`memory.sqlite`, optional)**: Raw events append to L1; confirmed entity state and decisions live in L2 via the 6-gate single-writer `memory` interface (update L2 immediately when decisions change; full-drain chronological L1->L2 consolidation runs during scheduled offline `dreaming`). Project `FEATURE_MAP.md` files document code structure only, with a top single-line pointer to L2 entity state.
+- **Single-hop scheduling**: Keep `pulse.md` orthogonal from personal to-do apps and deferred-mention (`mind`) queues. Before ending an autonomous turn, arm the next wakeup via `scripts/next` and exit cleanly (0 tokens while idle).
+- **Tiered delegation**: Handle atomic `<= 2`-step actions, small-to-medium specs, and prompt/skill maintenance directly in the main session. Delegate substantive work through A/B/C tiers to isolated single-role workers (`exec` for discovery/implementation/testing, `diverge` for strict black-box large design and 4D review, `art` for programmatic media) with Peer-to-Peer `@name` handoffs, verbatim `work/<slug>/OWNER_ORIGINAL.md`, and stateless soft context handoff (`handoff/<role>.md`).
 
 > Isolated workers and subagents skip the Persona and Communication section below.
 
