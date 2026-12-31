@@ -15,7 +15,7 @@ Follow the four phases below in order. Inspect the host environment first, ask o
    - Which coding CLI is currently running and what headless / session-resume / RPC flags it supports.
 
 2. **Present a brief 3-line environment summary** and ask these four questions in a single message:
-   1. **Workspace directory**: Where should the agent home live (for example `~/.agent` or `~/rin-home`)?
+   1. **Workspace directory**: Where should the agent home live (for example `~/.rin` or `~/agent-workspace`)?
    2. **Modules to enable today**:
       - **Core Loop (default, ~2 min)**: `02` Memory + `03` Conditional Triggers + `04` Autonomous Pulse.
       - **Optional additions** (pick any now, or add later):
